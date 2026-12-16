@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duels saison 1</title>
+<meta name="claude:search" content="Prototype jouable d'un duel de cartes en paysage : deux rangées de cinq emplacements, une main de cinq cartes, une jauge de points à remplir et six familles de jeux vidéo avec des synergies. On choisit un deck de quinze cartes, on pose ses cartes contre un bot et on règle les paramètres pour équilibrer. Look rétro pixel sur fond spatial sombre, proche d'un jeu de cartes à collectionner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0f18;--panel:#111a27;--line:#243b55;--ink:#e6edf5;--mute:#8aa0b8;--atq:#ff8a3d;--def:#5ab4ff;--cost:#f5c542;--ok:#8cc63f;--bad:#ff5d6c;
+--c1:#9aa7b4;--c2:#6fcf5b;--c3:#4fa3ff;--c4:#b77cff;--c5:#ffbf3c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(1200px 600px at 70% -10%,#16243a 0,transparent 60%),var(--bg);color:var(--ink);font:14px/1.4 "JetBrains Mono",ui-monospace,monospace;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.slot:focus-visible,.card:focus-visible{outline:2px solid var(--cost);outline-offset:2px}
+h1,h2,h3,.px{font-family:Silkscreen,"JetBrains Mono",monospace;font-weight:400;letter-spacing:.02em}
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto;gap:6px;padding:6px max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.top h1{font-size:18px;margin:0 8px 0 0;color:var(--cost)}
+.btn{background:#1a2a3f;border:2px solid var(--line);padding:8px 12px;min-height:40px}
+.btn:hover{border-color:#3d6a96}
+.btn.go{background:#6e9f1f;border-color:#a3d64a;color:#0b1406;font-weight:700}
+.btn.go:disabled{background:#26313d;border-color:#33465c;color:#6c7d90;cursor:default}
+.sp{flex:1}
+.field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 90px;gap:10px;align-items:center;min-height:52px;padding:6px 0}
+.field .field-cell{min-height:40px;display:flex;align-items:center}
+/* board */
+.board{display:grid;grid-template-columns:150px minmax(0,1fr) 150px;gap:8px;min-height:0}
+.side{display:flex;flex-direction:column;gap:6px;min-height:0}
+.who{background:var(--panel);border:2px solid var(--line);padding:6px 8px}
+.who b{display:block;font-family:Silkscreen,monospace;font-weight:400;font-size:13px}
+.gauge{height:14px;background:#0a121d;border:2px solid var(--line);position:relative;margin-top:5px}
+.gauge i{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+.foe .gauge i{background:var(--bad)}
+.gnum{font-size:20px;font-family:Silkscreen,monospace}
+.meta{color:var(--mute);font-size:12px}
+.syn{display:flex;flex-direction:column;gap:3px}
+.chip{display:flex;align-items:center;gap:5px;font-size:12px;padding:3px 5px;border:1px solid #1d3047;color:var(--mute)}
+.chip.on{color:var(--ink);border-color:var(--fc);background:color-mix(in srgb,var(--fc) 18%,transparent)}
+.chip.on2{box-shadow:inset 0 0 0 1px var(--fc)}
+.chip{background:none;font:inherit;text-align:left;min-height:28px;cursor:pointer}
+#tip{position:fixed;z-index:12;pointer-events:none;width:min(320px,calc(100vw - 16px));background:#0e1724f2;border:2px solid var(--tc,#3d6a96);padding:10px 12px;display:none;box-shadow:0 8px 24px #000a;font-size:13px}
+#tip.on{display:block}
+#tip h4{margin:0 0 2px;font-family:Silkscreen,monospace;font-weight:400;font-size:15px;display:flex;gap:6px;align-items:center}
+#tip h4 svg{width:18px;height:18px}
+#tip .sub{color:var(--mute);font-size:12px;margin-bottom:6px}
+#tip ol{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+#tip li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:6px;color:var(--mute)}
+#tip li b{font-family:Silkscreen,monospace;font-weight:400;text-align:center;border:1px solid #2a405a;height:22px;display:grid;place-items:center}
+#tip li.on{color:var(--ink)}#tip li.on b{background:var(--tc);color:#0b0f15;border-color:var(--tc)}
+#tip .stats{display:flex;gap:14px;font-family:Silkscreen,monospace;font-size:18px;margin:4px 0}
+#tip .stats .a{color:var(--atq)}#tip .stats .d{color:var(--def)}#tip .stats .c{color:var(--cost)}
+#tip .stats small{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--mute);display:block}
+#tip p{margin:6px 0 0}
+#tip .pw2{color:var(--ink)}#tip .pw2 b{color:var(--tc)}
+.chip svg{width:14px;height:14px;flex:none}
+.rows{display:grid;grid-template-rows:1fr auto auto 1fr;gap:6px;min-height:0}
+.row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;min-height:0}
+.slot{border:2px dashed #23384f;background:#0c1520;display:grid;place-items:center;position:relative;min-height:0;padding:3px;container-type:size}
+.slot .card{height:min(100cqh,calc(100cqw*4/3));width:auto;max-width:none;max-height:none}
+.slot.can{border-color:var(--cost);background:#191a10}
+.slot.lock{border-style:solid;border-color:#16253a;background:repeating-linear-gradient(135deg,#0b131d 0 8px,#0d1724 8px 16px)}
+.lk{color:#4d6683;font-size:12px}
+.slot.edge{border-color:#3a3150}
+.arw{position:absolute;bottom:2px;font-size:16px;color:#b77cff;line-height:1}
+.slot[data-i="0"] .arw{right:4px}.slot[data-i="4"] .arw{left:4px}
+.foe .arw,#foeRow .arw{bottom:auto;top:2px}
+.menu{display:none}
+.mid{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12px}
+.tug{flex:1;height:20px;background:#0a121d;border:2px solid var(--line);position:relative}
+.tug::after{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.tug i{position:absolute;top:0;bottom:0;background:var(--ok)}
+.tug i.neg{background:var(--bad)}
+.tug span{position:absolute;inset:0;display:grid;place-items:center;font-family:Silkscreen,monospace;font-size:13px;color:var(--ink);text-shadow:0 1px 0 #000}
+.tl{font-family:Silkscreen,monospace;font-size:12px}
+.hint{text-align:center;color:var(--mute);font-size:12px;min-height:16px}
+/* cards */
+.card{--rc:var(--c1);position:relative;width:100%;height:100%;max-width:150px;max-height:200px;aspect-ratio:3/4;background:linear-gradient(160deg,color-mix(in srgb,var(--fc) 30%,#0f1724),#0e1622 60%);border:2px solid var(--rc);display:grid;grid-template-rows:auto 1fr auto;padding:4px;text-align:left;font-size:11px}
+.card[data-r="2"]{--rc:var(--c2)}.card[data-r="3"]{--rc:var(--c3)}.card[data-r="4"]{--rc:var(--c4)}.card[data-r="5"]{--rc:var(--c5);box-shadow:0 0 10px color-mix(in srgb,var(--c5) 55%,transparent)}
+.card .t{font-weight:700;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-right:20px;font-size:11px}
+.card .ic{display:grid;place-items:center;opacity:.9}
+.card .ic svg{width:42%;height:auto;max-height:46px}
+.card .st{display:flex;justify-content:space-between;font-family:Silkscreen,monospace;font-size:17px;line-height:1}
+.card .a{color:var(--atq)}.card .d{color:var(--def)}
+.card .d small{font-size:11px;color:var(--mute)}
+.card .c{position:absolute;top:-2px;right:-2px;background:var(--cost);color:#1a1300;font-family:Silkscreen,monospace;font-size:13px;min-width:20px;height:20px;display:grid;place-items:center;border:2px solid #0b0f15}
+.card.new{outline:2px solid var(--cost);outline-offset:-5px}
+.card.hit{animation:hit .35s}
+.card .bon{color:var(--ok);font-size:10px}
+.card .pw{position:absolute;left:3px;right:3px;bottom:22px;font-size:9px;text-align:center;color:var(--rc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#0b111acc}
+.card[data-r="0"]{--rc:#7d8fa3;border-style:dashed}
+.hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.play{animation:land .35s ease-out}
+.play[data-r="2"]{animation:land .4s ease-out,glow2 .9s}
+.play[data-r="3"]{animation:land .45s ease-out,glow3 1s}
+.play[data-r="3"]::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,#ffffff88 50%,transparent 65%) 150% 0/250% 100% no-repeat;animation:shine .9s .1s ease-out both;pointer-events:none}
+.play[data-r="4"]{animation:pop .55s cubic-bezier(.2,1.6,.4,1),glow4 1.2s;z-index:2}
+.play[data-r="4"]::after{content:"";position:absolute;inset:-4px;border:3px solid var(--c4);animation:ring .8s ease-out both;pointer-events:none}
+.play[data-r="5"]{animation:pop .7s cubic-bezier(.2,1.6,.4,1),glow5 1.8s;z-index:3}
+.play[data-r="5"]::after{content:"";position:absolute;inset:-6px;border:3px solid var(--c5);animation:ring 1s ease-out 2 both;pointer-events:none}
+.spawn{animation:spawn .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes land{0%{transform:translateY(-35%) scale(1.15);opacity:0}100%{transform:none;opacity:1}}
+@keyframes pop{0%{transform:scale(.3) rotate(-8deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes spawn{0%{transform:scale(0)}100%{transform:none}}
+@keyframes shine{to{background-position:-60% 0}}
+@keyframes ring{0%{transform:scale(.9);opacity:1}100%{transform:scale(1.5);opacity:0}}
+@keyframes glow2{50%{box-shadow:0 0 18px 4px var(--c2)}}
+@keyframes glow3{50%{box-shadow:0 0 22px 6px var(--c3)}}
+@keyframes glow4{40%{box-shadow:0 0 30px 10px var(--c4)}}
+@keyframes glow5{30%,70%{box-shadow:0 0 40px 14px var(--c5)}}
+#legend{position:fixed;inset:0;z-index:15;display:none;place-items:center;pointer-events:none;overflow:hidden}
+#legend.on{display:grid;animation:flash 1.6s ease-out both}
+#legend::before{content:"";position:absolute;width:250vmax;height:250vmax;background:repeating-conic-gradient(from 0deg,#ffbf3c33 0 8deg,transparent 8deg 22deg);animation:spin 1.6s linear both}
+#legend div{position:relative;text-align:center;font-family:Silkscreen,monospace;color:#ffd76a;text-shadow:0 3px 0 #000,0 0 18px #ffbf3c;animation:pop .6s cubic-bezier(.2,1.6,.4,1) both}
+#legend b{display:block;font-size:clamp(14px,3vw,22px);font-weight:400;color:#fff}
+#legend span{display:block;font-size:clamp(26px,6vw,56px);line-height:1.05}
+#legend em{display:block;font-style:normal;font-family:"JetBrains Mono",monospace;font-size:clamp(12px,2vw,16px);color:#fff;max-width:60ch;margin:8px auto 0;text-shadow:0 2px 0 #000}
+@keyframes flash{0%{background:#fff8}15%{background:#1a120088}85%{background:#1a120066;opacity:1}100%{background:transparent;opacity:0}}
+@keyframes spin{to{transform:rotate(40deg)}}
+.dmg{position:absolute;top:30%;left:50%;transform:translateX(-50%);font-family:Silkscreen,monospace;font-size:22px;color:var(--bad);text-shadow:0 2px 0 #000;pointer-events:none;z-index:3}
+.dmg.pt{color:var(--ok)}
+@keyframes hit{30%{transform:translateX(-3px)}60%{transform:translateX(3px)}}
+.back{width:100%;height:100%;max-width:70px;aspect-ratio:3/4;background:repeating-linear-gradient(45deg,#1b2c43 0 6px,#15233a 6px 12px);border:2px solid #3a5a80}
+.foeHand{display:flex;gap:4px;height:46px}
+.hand{display:flex;gap:8px;align-items:stretch;height:clamp(110px,26vh,190px)}
+.hand .card{width:auto;height:100%;cursor:grab;-webkit-touch-callout:none;user-select:none;touch-action:none}
+.hand .card.lifted{opacity:.25}
+.ghost{position:fixed!important;left:0;top:0;z-index:14;pointer-events:none;max-width:none!important;max-height:none!important;box-shadow:0 14px 30px #000c;transition:none}
+.slot.hover{border-style:solid;background:#2a2a12;box-shadow:inset 0 0 0 2px var(--cost)}
+.hand .card.sel{transform:translateY(-8px);border-color:var(--cost)}
+.hand .card.no{opacity:.45}
+.dock{display:grid;grid-template-columns:150px minmax(0,1fr) 150px;gap:8px;align-items:end}
+.energy{font-family:Silkscreen,monospace;font-size:16px;color:var(--cost)}
+.log{font-size:11px;color:var(--mute);max-height:100%;overflow:auto;border-top:1px solid #1d3047;padding-top:4px;flex:1}
+.log p{margin:0 0 3px}
+/* sheets */
+.sheet{position:fixed;inset:0;background:#05080dcc;display:none;place-items:center;z-index:10;padding:12px}
+.sheet.open{display:grid}
+.box{background:var(--panel);border:2px solid var(--line);width:min(980px,100%);max-height:100%;overflow:auto;padding:14px 16px}
+.box h2{margin:0 0 10px;font-size:18px;color:var(--cost)}
+.box h3{font-size:14px;margin:14px 0 6px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px}
+label.f{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:4px 0}
+input[type=number]{width:72px;font:inherit;font-size:16px;background:#0a121d;color:var(--ink);border:2px solid var(--line);padding:4px 6px}
+select{font:inherit;font-size:16px;background:#0a121d;color:var(--ink);border:2px solid var(--line);padding:6px;min-height:40px}
+.fam{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:3px 0}
+.fam svg{width:20px;height:20px}
+.pool{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px}
+.pool .card{max-width:none;cursor:pointer;opacity:.55}
+.pool .card.in{opacity:1;outline:2px solid var(--cost);outline-offset:1px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tabs button.on{border-color:var(--cost);color:var(--cost)}
+.rules li{margin-bottom:5px}
+.res{font-family:Silkscreen,monospace;font-size:26px;text-align:center;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid #1d3047;padding:4px 6px;text-align:left}
+.scroll{overflow-x:auto}
+#rotate{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;place-items:center;text-align:center;padding:24px}
+#rotate svg{width:90px;margin:0 auto 12px;display:block}
+@media (orientation:portrait) and (max-width:820px){body:not(.force) #rotate{display:grid}}
+@media (max-height:500px){#app{grid-template-rows:1fr auto}.top{display:none}.menu{display:block;min-height:34px;margin-bottom:4px;width:100%}.who{padding:4px 6px}.gauge{margin-top:2px}.syn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.chip span:not(.sp){display:none}.chip .sp{display:none}.chip{justify-content:space-between}.energy{font-size:13px}.side{overflow:hidden}.board,.dock{grid-template-columns:120px minmax(0,1fr) 120px}.who b{font-size:11px}.gnum{font-size:16px}.card .t{font-size:9.5px}.card .st{font-size:14px}.top h1{font-size:14px}.btn{min-height:34px;padding:4px 8px}.foeHand{height:30px}.log{display:none}}
+@media (prefers-reduced-motion:reduce){.card.hit,.play,.spawn,.play::after,#legend,#legend::before,#legend div{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="rotate"><div><svg viewBox="0 0 64 64" fill="none" stroke="#f5c542" stroke-width="3"><rect x="20" y="6" width="24" height="40" rx="3"/><path d="M10 50 a26 26 0 0 0 44 0"/><path d="M50 44l4 6 6-3"/></svg><h2 class="px" style="color:var(--cost)">Tourne ton téléphone</h2><p>Le duel se joue à l'horizontale.</p><button class="btn" id="forceBtn">Continuer quand même</button></div></div>
+
+<div id="tip" role="dialog" aria-live="polite"></div>
+<div id="legend" aria-live="polite"><div id="legendTxt"></div></div>
+<div id="app">
+  <div class="top">
+    <h1>Duels · Saison 1</h1>
+    <span class="meta" id="turnInfo">Tour 1</span>
+    <span class="sp"></span>
+    <button class="btn" id="rulesBtn">Règles</button>
+    <button class="btn" id="deckBtn">Decks</button>
+    <button class="btn" id="setBtn">Réglages</button>
+    <button class="btn" id="eloBtn">Classement</button>
+    <button class="btn" id="simBtn">Équilibrage</button>
+    <button class="btn" id="newBtn">Nouvelle partie</button>
+  </div>
+  <div class="board">
+    <div class="side foe">
+      <div class="who"><b id="foeName">Bot</b><span class="gnum" id="foeScore">0</span> <span class="meta">pts marqués</span>
+      <div class="meta" id="foeMeta">Main 4 · Pioche 11</div></div>
+      <div class="foeHand" id="foeHand"></div>
+      <div class="syn" id="foeSyn"></div>
+    </div>
+    <div class="rows">
+      <div class="row" id="foeRow"></div>
+      <div class="mid"><span class="tl">Bot</span><div class="tug" role="meter" aria-label="Avance" id="tug" aria-valuemin="-100" aria-valuemax="100"><i id="tugFill"></i><span id="tugNum">0</span></div><span class="tl">Toi</span></div>
+      <div class="hint" id="mid">Pose tes cartes, puis révèle.</div>
+      <div class="row" id="myRow"></div>
+    </div>
+    <div class="side me">
+      <div class="who"><b id="myName">Toi</b><span class="gnum" id="myScore">0</span> <span class="meta">pts marqués</span>
+      <div class="meta" id="myMeta">Pioche 11</div></div>
+      <div class="syn" id="mySyn"></div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+  <div class="dock">
+    <div><button class="btn menu" id="menuBtn">Menu</button><div class="energy" id="energy">Énergie 2 / 2</div><div class="meta" id="fat"></div></div>
+    <div class="hand" id="hand"></div>
+    <div><button class="btn go" id="goBtn" style="width:100%;min-height:56px">Révéler</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="menuSheet"><div class="box" style="width:min(420px,100%)">
+  <h2>Duels · Saison 1</h2>
+  <div style="display:grid;gap:8px" id="menuList"></div>
+  <p><button class="btn" data-close>Fermer</button></p>
+</div></div>
+<div class="sheet" id="rulesSheet"><div class="box rules">
+  <h2>Règles du prototype</h2>
+  <ul id="rulesList"></ul>
+  <h3>Familles</h3>
+  <div id="famRules"></div>
+  <h3>Pouvoirs</h3>
+  <p class="meta">Les rares ont un Lien avec leur famille. Les épiques et les légendaires ont un pouvoir, plus spectaculaire pour les légendaires.</p>
+  <div id="powRules"></div>
+  <p class="meta">Les statistiques des cartes sont provisoires : coût selon la rareté, ATQ et DEF tirées de la famille. Les raretés sont estimées d'après le nombre d'avis Steam et seront prises dans le catalogue de la saison 1.</p>
+  <button class="btn" data-close>Fermer</button>
+</div></div>
+
+<div class="sheet" id="setSheet"><div class="box">
+  <h2>Réglages</h2>
+  <div class="grid2" id="setGrid"></div>
+  <h3>Synergies (palier 2 cartes / palier 4 cartes)</h3>
+  <div id="synGrid"></div>
+  <p class="meta">Les réglages sont gardés dans ce navigateur. Ils s'appliquent à la prochaine partie.</p>
+  <button class="btn" id="resetSet">Valeurs par défaut</button> <button class="btn go" data-close id="applySet">Appliquer et rejouer</button>
+</div></div>
+
+<div class="sheet" id="deckSheet"><div class="box">
+  <h2>Decks (15 cartes uniques)</h2>
+  <div class="grid2">
+    <label class="f">Ton deck <select id="myDeckSel"></select></label>
+    <label class="f">Deck du bot <select id="foeDeckSel"></select></label>
+  </div>
+  <h3>Deck perso <span class="meta" id="customCount">0 / 15</span></h3>
+  <div class="tabs" id="poolTabs"></div>
+  <div class="pool" id="pool"></div>
+  <p><button class="btn" id="clearCustom">Vider</button> <button class="btn go" data-close id="applyDeck">Jouer avec ces decks</button></p>
+</div></div>
+
+<div class="sheet" id="eloSheet"><div class="box" style="width:min(560px,100%)">
+  <h2>Classement Elo</h2>
+  <p class="meta">Comme aux échecs : tout le monde commence à 1200. Une victoire contre plus fort rapporte plus. Les adversaires ci-dessous sont fictifs, joués par le bot.</p>
+  <div class="scroll"><table id="eloTable"></table></div>
+  <p class="meta" id="eloHist"></p>
+  <button class="btn" id="eloReset">Repartir à 1200</button> <button class="btn" data-close>Fermer</button>
+</div></div>
+<div class="sheet" id="simSheet"><div class="box">
+  <h2>Équilibrage : bot contre bot</h2>
+  <p class="meta">Chaque deck d'une famille affronte les autres avec les réglages actuels. Les cartes jouées et les placements sont ceux du bot.</p>
+  <label class="f" style="max-width:360px">Parties par duo <input type="number" id="simN" value="40" min="10" max="400"></label>
+  <p><button class="btn go" id="simRun">Lancer</button> <span class="meta" id="simProg"></span></p>
+  <div class="scroll"><table id="simTable"></table></div>
+  <button class="btn" data-close>Fermer</button>
+</div></div>
+
+<div class="sheet" id="endSheet"><div class="box" style="width:min(460px,100%);text-align:center">
+  <div class="res" id="endRes"></div><p id="endTxt"></p>
+  <button class="btn go" id="againBtn">Rejouer</button> <button class="btn" data-close>Voir le plateau</button>
+</div></div>
+
+<script>
+{
+const FAM = {
+  shooters:{t:v=>`Tes cartes FPS gagnent +${v} ATQ.`,n:"FPS",c:"#ff6b4a",s:"Feu nourri",d:(a,b)=>`tes cartes FPS gagnent +${a} ATQ (+${b} à 4).`,i:'<circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>'},
+  heroes:{t:v=>`Tes cartes RPG gagnent +${v} DEF.`,n:"RPG",c:"#ffd34d",s:"Garde",d:(a,b)=>`tes cartes RPG gagnent +${a} DEF (+${b} à 4).`,i:'<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/>'},
+  strategists:{t:v=>`Chaque tour, +${v} point${v > 1 ? "s" : ""} par carte Stratégie en jeu.`,n:"Stratégie",c:"#4fd1c5",s:"Plan",d:(a,b)=>`chaque tour, +${a} point par carte Stratégie en jeu (+${b} à 4).`,i:'<path d="M5 21h14M7 21l1-6h8l1 6M9 15V9h6v6M8 9l-1-5 3 2 2-3 2 3 3-2-1 5"/>'},
+  survivors:{t:v=>`Une carte Survie qui tombe retourne sous ta pioche et rapporte ${v} point${v > 1 ? "s" : ""}.`,n:"Survie",c:"#9ccc65",s:"Increvables",d:(a,b)=>`quand une carte Survie tombe, elle retourne sous ta pioche et rapporte ${a} point (${b} à 4).`,i:'<path d="M12 3c3 4 5 6 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/><path d="M4 21h16"/>'},
+  builders:{t:v=>`Tes cartes Gestion gagnent +${v} ATQ par tour passé en jeu (3 tours au plus).`,n:"Gestion",c:"#c58b5c",s:"Chantier",d:(a,b)=>`tes cartes Gestion gagnent +${a} ATQ par tour passé en jeu (+${b} à 4), jusqu'à 3 tours.`,i:'<rect x="3" y="14" width="8" height="7"/><rect x="13" y="14" width="8" height="7"/><rect x="8" y="7" width="8" height="7"/><path d="M12 2v5"/>'},
+  arcade:{t:v=>`Tes cartes Arcade infligent aussi ${v} dégât${v > 1 ? "s" : ""} aux cartes voisines de leur cible (jamais aux bords).`,n:"Arcade",c:"#ff5fd2",s:"Combo",d:(a,b)=>`tes cartes Arcade infligent aussi ${a} dégât aux cartes adverses voisines (+${b} à 4).`,i:'<rect x="3" y="9" width="18" height="10" rx="3"/><path d="M8 12v4M6 14h4"/><circle cx="16" cy="13" r="1"/><circle cx="18" cy="15" r="1"/><path d="M12 9V4"/>'}
+};
+const FK = Object.keys(FAM);
+const R5 = ["Invocation","Commune","Peu commune","Rare","Épique","Légendaire"];
+// name, rarity (estimated from Steam review counts), per family: 1 legendary, 3 epic, 4 rare, 7 uncommon, 10 common
+const LIST = {
+  shooters:[["Counter-Strike 2",5],["Apex Legends",4],["Tom Clancy's Rainbow Six Siege",4],["Titanfall 2",4],["DOOM Eternal",3],["Hunt: Showdown 1896",3],["Insurgency: Sandstorm",3],["ULTRAKILL",3],["Squad",2],["Ready or Not",2],["Borderlands 3",2],["Turbo Overkill",2],["Trepang2",2],["Ion Fury",2],["Warhammer 40,000: Boltgun",2],["Prodeus",1],["Cultic",1],["HROT",1],["Hedon Bloodrite",1],["Wrath: Aeon of Ruin",1],["Forgive Me Father",1],["Viscerafest",1],["Graven",1],["Nightmare Reaper",1],["Project Warlock",1]],
+  heroes:[["ELDEN RING",5],["Divinity: Original Sin 2",4],["Sekiro: Shadows Die Twice",4],["Lies of P",4],["Pathfinder: Wrath of the Righteous",3],["Wasteland 3",3],["Mortal Shell",3],["Pillars of Eternity II: Deadfire",3],["Tyranny",2],["Thymesia",2],["Ashen",2],["Encased",2],["Expeditions: Rome",2],["Salt and Sanctuary",2],["GreedFall",2],["Hellpoint",1],["Asterigos: Curse of the Stars",1],["Tower of Time",1],["Black Geyser",1],["Seven: The Days Long Gone",1],["Indivisible",1],["Bound by Flame",1],["The Waylanders",1],["ELEX II",1],["Steelrising",1]],
+  strategists:[["Sid Meier's Civilization VI",5],["Stellaris",4],["Total War: WARHAMMER III",4],["XCOM 2",4],["Into the Breach",3],["Northgard",3],["Battle Brothers",3],["Endless Space 2",3],["Phoenix Point",2],["Iratus: Lord of the Dead",2],["Warhammer 40,000: Mechanicus",2],["Thea: The Awakening",2],["Age of Wonders: Planetfall",2],["Steel Division 2",2],["Desperados III",2],["Thea 2: The Shattering",1],["Hard West",1],["Hard West 2",1],["Driftland: The Magic Revival",1],["SpellForce 3: Fallen God",1],["Warpips",1],["Tooth and Tail",1],["Ancestors Legacy",1],["Re-Legion",1],["Iron Harvest",1]],
+  survivors:[["Project Zomboid",5],["Green Hell",4],["The Long Dark",4],["Grounded",4],["SOMA",3],["Darkwood",3],["Stranded Deep",3],["Amnesia: The Bunker",3],["The Mortuary Assistant",2],["Breathedge",2],["Pacify",2],["Infliction: Extended Cut",2],["Song of Horror",2],["Scorn",2],["DYSMANTLE",2],["How to Survive 2",1],["Dead Age 2",1],["Zombie Night Terror",1],["Mundaun",1],["Fobia - St. Dinfna Hotel",1],["MADiSON",1],["Ad Infinitum",1],["Tormented Souls",1],["Someday You'll Return",1],["Lost in Vivo",1]],
+  builders:[["Stardew Valley",5],["Oxygen Not Included",4],["Planet Coaster",4],["Two Point Hospital",4],["Timberborn",3],["Against the Storm",3],["Spiritfarer",3],["Graveyard Keeper",3],["Farthest Frontier",2],["Mini Motorways",2],["Townscaper",2],["ISLANDERS",2],["Dorfromantik",2],["Kingdoms and Castles",2],["Patron",2],["Ostriv",1],["Before We Leave",1],["Airborne Kingdom",1],["IXION",1],["Floodland",1],["Industries of Titan",1],["Len's Island",1],["Ooblets",1],["Garden Paws",1],["Wylde Flowers",1]],
+  arcade:[["Hades",5],["Dead Cells",4],["Celeste",4],["Cuphead",4],["Katana ZERO",3],["Hotline Miami 2: Wrong Number",3],["Neon White",3],["Spelunky 2",3],["Rogue Legacy 2",2],["Ravenswatch",2],["Dicey Dungeons",2],["Furi",2],["Nidhogg 2",2],["Mark of the Ninja: Remastered",2],["Rivals of Aether",2],["Blazing Chrome",1],["KUNAI",1],["Gunbrella",1],["Cursed to Golf",1],["Dandara: Trials of Fear",1],["Bleak Sword DX",1],["Rising Hell",1],["Mr. Sun's Hatbox",1],["Ghost Song",1],["Have a Nice Death",1]]
+};
+// a card's cost follows its rarity; its stat points (2 x cost + 1, more for rare and up) split by family lean
+const COSTS = {1:[1,1,2,2,2,3,3,3,1,2],2:[2,3,3,4,4,2,3],3:[3,4,4,5],4:[4,5,6],5:[6]};
+const EXTRA = {1:0,2:0,3:1,4:1,5:2};
+const LEAN = {shooters:.6,heroes:.45,strategists:.5,survivors:.45,builders:.45,arcade:.55};
+const hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+const POOL = [];
+for (const f of FK) { const seen = {}; for (const [name, r] of LIST[f]) { const k = seen[r] = (seen[r] || 0); seen[r]++; const cost = COSTS[r][k % COSTS[r].length];
+  const pts = 2 * cost + 1 + EXTRA[r]; const lean = Math.min(.8, Math.max(.2, LEAN[f] + (hash(name) - .5) * .3));
+  const a = Math.max(1, Math.round(pts * lean)), d = Math.max(1, pts - a);
+  POOL.push({ id: POOL.length, name, f, r, cost, a, d }); } }
+
+const CARDS = POOL.slice();
+// tokens summoned by powers: they belong to a family and count for its synergy
+const TOK = {};
+for (const [name, f, a, d] of [["Recrue", "shooters", 1, 1], ["BT-7274", "shooters", 3, 3], ["Compagnon", "heroes", 1, 3], ["Esprit cendré", "heroes", 2, 3], ["Régiment", "strategists", 2, 2], ["Fourmi", "survivors", 1, 2], ["Zombie", "survivors", 2, 1], ["Duplicant", "builders", 1, 2], ["Mugman", "arcade", 2, 2]]) {
+  TOK[name] = POOL.length; POOL.push({ id: POOL.length, name, f, r: 0, cost: 0, a, d, tok: true }); }
+const allFoes = (g, k, n, cnt, gain, ev, only) => { for (let j = 0; j < 5; j++) if (g.s[1 - k].slots[j] && (!only || only(j))) hurt(g, 1 - k, j, n, cnt, gain, ev); };
+const cntOf = (g, k) => counts(g.s[1 - k]);
+const POWERS = {
+  "Counter-Strike 2": { n: "Ace", d: "Inflige 2 dégâts à toutes les cartes adverses, bords compris. Tes cartes FPS gagnent +1 ATQ pour la partie.",
+    play: (g, k, i, x, gain, ev) => { allFoes(g, k, 2, cntOf(g, k), gain, ev); famOn(g.s[k], "shooters").forEach(y => y.ba = (y.ba || 0) + 1); } },
+  "Apex Legends": { n: "Escouade", d: "Invoque 2 Recrues 1/1 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Recrue", 2, ev) },
+  "Tom Clancy's Rainbow Six Siege": { n: "Brèche", d: "Inflige 3 dégâts à la carte qu'elle vise.", play: (g, k, i, x, gain, ev) => hurt(g, 1 - k, target(i), 3, cntOf(g, k), gain, ev) },
+  "Titanfall 2": { n: "Titan", d: "Invoque BT-7274, un Titan 3/3, à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "BT-7274", 1, ev) },
+  "ELDEN RING": { n: "Seigneur d'Elden", d: "Invoque 2 Esprits cendrés 2/3. Tes cartes RPG gagnent +1 ATQ et +1 DEF pour la partie. Elle se relève une fois.", revive: 1,
+    play: (g, k, i, x, gain, ev) => { summon(g, k, i, "Esprit cendré", 2, ev); famOn(g.s[k], "heroes").forEach(y => { y.ba = (y.ba || 0) + 1; y.bd = (y.bd || 0) + 1; }); } },
+  "Divinity: Original Sin 2": { n: "Compagnons", d: "Invoque 2 Compagnons 1/3 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Compagnon", 2, ev) },
+  "Sekiro: Shadows Die Twice": { n: "Résurrection", d: "La première fois qu'elle tombe, elle se relève avec toute sa DEF.", revive: 1 },
+  "Lies of P": { n: "Marionnettiste", d: "Tes autres cartes RPG gagnent +2 DEF pour la partie.", play: (g, k, i, x) => famOn(g.s[k], "heroes", x).forEach(y => y.bd = (y.bd || 0) + 2) },
+  "Sid Meier's Civilization VI": { n: "Victoire culturelle", d: "Rapporte 8 points en arrivant, puis 1 point par carte Stratégie en jeu à chaque tour.",
+    play: (g, k, i, x, gain) => { gain[k] += 8; }, turn: (g, k, x, gain) => { gain[k] += famOn(g.s[k], "strategists").length; } },
+  "Stellaris": { n: "Expansion", d: "Pioche 2 cartes.", play: (g, k) => { const s = g.s[k]; for (let n = 0; n < 2 && s.deck.length && s.hand.length < S.handMax; n++) s.hand.push(s.deck.shift()); } },
+  "Total War: WARHAMMER III": { n: "Armée", d: "Invoque 2 Régiments 2/2 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Régiment", 2, ev) },
+  "XCOM 2": { n: "Overwatch", d: "Inflige 2 dégâts aux cartes adverses des 3 emplacements du centre.", play: (g, k, i, x, gain, ev) => allFoes(g, k, 2, cntOf(g, k), gain, ev, j => j >= 1 && j <= 3) },
+  "Project Zomboid": { n: "La horde", d: "Remplit tous tes emplacements libres de Zombies 2/1.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Zombie", 5, ev, true) },
+  "Green Hell": { n: "Remède", d: "Rend toute leur DEF à tes cartes Survie.", play: (g, k) => famOn(g.s[k], "survivors").forEach(y => y.worn = 0) },
+  "The Long Dark": { n: "Endurance", d: "Tant qu'elle est en jeu, la fatigue n'use pas tes cartes.", noFatigue: true },
+  "Grounded": { n: "Fourmilière", d: "Invoque 2 Fourmis 1/2 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Fourmi", 2, ev) },
+  "Stardew Valley": { n: "Récolte", d: "À chaque tour, tes autres cartes Gestion gagnent +1 ATQ pour la partie, et elle rapporte 1 point par carte Gestion en jeu.",
+    turn: (g, k, x, gain) => { const b = famOn(g.s[k], "builders"); b.forEach(y => { if (y !== x) y.ba = (y.ba || 0) + 1; }); gain[k] += b.length; } },
+  "Oxygen Not Included": { n: "Colonie", d: "Invoque 2 Duplicants 1/2 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Duplicant", 2, ev) },
+  "Planet Coaster": { n: "Grand huit", d: "Rapporte 2 points à chaque tour.", turn: (g, k, x, gain) => { gain[k] += 2; } },
+  "Two Point Hospital": { n: "Infirmerie", d: "À chaque tour, rend 1 DEF à tes cartes Gestion.", turn: (g, k) => famOn(g.s[k], "builders").forEach(y => y.worn = Math.max(0, y.worn - 1)) },
+  "Hades": { n: "Fuite des Enfers", d: "Inflige 3 dégâts à la carte visée et à ses voisines. La première fois qu'elle tombe, elle revient dans ta main avec +2 ATQ.", toHand: true, toHandAtk: 2,
+    play: (g, k, i, x, gain, ev) => { const t = target(i); for (const j of [t - 1, t, t + 1]) if (j >= 0 && j < 5 && (j === t || !shielded(j))) hurt(g, 1 - k, j, 3, cntOf(g, k), gain, ev); } },
+  "Dead Cells": { n: "Mort et retour", d: "La première fois qu'elle tombe, elle revient dans ta main.", toHand: true },
+  "Celeste": { n: "Dash", d: "Frappe deux fois.", twice: true },
+  "Cuphead": { n: "Duo", d: "Invoque Mugman 2/2 à côté d'elle.", play: (g, k, i, x, gain, ev) => summon(g, k, i, "Mugman", 1, ev) }
+};
+const LINK = { n: "Lien", d: f => `+1 ATQ et +1 DEF pour chaque carte ${FAM[f].n} voisine.` };
+const powerText = c => POWERS[c.name] ? `${POWERS[c.name].n} : ${POWERS[c.name].d}` : c.r === 3 ? `${LINK.n} : ${LINK.d(c.f)}` : c.tok ? "Invoquée par un pouvoir." : "";
+
+const DEF_SET = { goal: 100, handStart: 4, handMax: 5, deckSize: 15, eStart: 2, eMax: 8, fatigue: 1, strikeNow: 1, legendDouble: 1, unlock: 1, flank: 1, trample: 1, boardFatigue: 1, tiers: [2, 4],
+  syn: { shooters: [1, 1], heroes: [2, 2], strategists: [3, 4], survivors: [2, 4], builders: [2, 2], arcade: [1, 1] } };
+const load = () => { try { return JSON.parse(localStorage.getItem("duelProtoSet3")) } catch { return null } };
+const save = () => { try { localStorage.setItem("duelProtoSet3", JSON.stringify(S)) } catch {} };
+let S = Object.assign(structuredClone(DEF_SET), load() || {});
+S.syn = Object.assign(structuredClone(DEF_SET.syn), S.syn || {});
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = f => `<svg viewBox="0 0 24 24" fill="none" stroke="${FAM[f].c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${FAM[f].i}</svg>`;
+const rnd = (seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; });
+let R = rnd(Date.now() & 0xffffffff);
+const shuffle = (a, r = R) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// decks
+function bestOf(cards, n) { // a curve: cheap and dear cards mixed, preferring stats per cost
+  const by = c => (c.a + c.d) / c.cost + c.r * .15; const s = cards.slice().sort((x, y) => by(y) - by(x));
+  const pick = [], want = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 2, 6: 1 };
+  for (const c of s) { if (pick.length >= n) break; const k = Math.min(6, c.cost); if ((want[k] || 0) > 0) { want[k]--; pick.push(c); } }
+  for (const c of s) { if (pick.length >= n) break; if (!pick.includes(c)) pick.push(c); }
+  return pick;
+}
+const PRESETS = {};
+for (const f of FK) PRESETS["mono-" + f] = { n: FAM[f].n + " (mono)", cards: () => bestOf(CARDS.filter(c => c.f === f), S.deckSize) };
+const PAIRS = [["shooters", "heroes"], ["strategists", "builders"], ["survivors", "arcade"], ["shooters", "arcade"], ["heroes", "strategists"], ["builders", "survivors"]];
+for (const [a, b] of PAIRS) PRESETS[`pair-${a}-${b}`] = { n: `${FAM[a].n} + ${FAM[b].n}`, cards: () => { const h = Math.ceil(S.deckSize / 2); return [...bestOf(CARDS.filter(c => c.f === a), h), ...bestOf(CARDS.filter(c => c.f === b), S.deckSize - h)]; } };
+PRESETS.random = { n: "Aléatoire (toutes familles)", cards: () => shuffle(CARDS).slice(0, S.deckSize) };
+PRESETS.custom = { n: "Deck perso", cards: () => custom.map(i => POOL[i]) };
+let custom = []; try { custom = JSON.parse(localStorage.getItem("duelProtoCustom")) || [] } catch {}
+let myDeck = "mono-shooters", foeDeck = "random";
+try { const d = JSON.parse(localStorage.getItem("duelProtoDecks")); if (d) { myDeck = d.my; foeDeck = d.foe; } } catch {}
+
+// game state
+function newSide(cards, r) { const deck = shuffle(cards.map(c => c.id), r); return { deck, hand: deck.splice(0, S.handStart), slots: [null, null, null, null, null], score: 0, fat: 0, placed: [], boost: {}, ret: {} }; }
+// a slot holds {id, worn, since, ba, bd, back}: wear, turn placed, power bonuses, revives used
+function newGame(myCards, foeCards, r = R) { return { turn: 1, s: [newSide(myCards, r), newSide(foeCards, r)], over: null, log: [] }; }
+const SAFETY_TURNS = 200;
+const energy = t => Math.min(S.eMax, S.eStart + t - 1);
+const UNLOCK = [3, 2, 1, 2, 3];
+const open5 = (i, t) => !S.unlock || t >= UNLOCK[i];
+const target = i => S.flank ? (i === 0 ? 1 : i === 4 ? 3 : i) : i;
+const shielded = i => S.flank && (i === 0 || i === 4);
+function counts(side) { const c = {}; for (const x of side.slots) if (x) { const card = POOL[x.id]; c[card.f] = (c[card.f] || 0) + (S.legendDouble && card.r === 5 ? 2 : 1); } return c; }
+const tier = n => n >= S.tiers[1] ? 2 : n >= S.tiers[0] ? 1 : 0;
+const bonus = (cnt, f) => { const t = tier(cnt[f] || 0); return t ? S.syn[f][t - 1] : 0; };
+const linked = (side, i) => { const c = POOL[side.slots[i].id]; if (c.r !== 3) return 0; return [i - 1, i + 1].filter(j => side.slots[j] && POOL[side.slots[j].id].f === c.f).length; };
+const slotOf = (side, x) => side.slots.indexOf(x);
+function atk(side, x, cnt, turn) { const c = POOL[x.id]; let a = c.a + (x.ba || 0) + linked(side, slotOf(side, x)); if (c.f === "shooters") a += bonus(cnt, "shooters"); if (c.f === "builders") a += bonus(cnt, "builders") * Math.min(3, turn - x.since); return a; }
+const maxHp = (x, cnt, side) => { const c = POOL[x.id]; return c.d + (x.bd || 0) + (side ? linked(side, slotOf(side, x)) : 0) + (c.f === "heroes" ? bonus(cnt, "heroes") : 0); };
+const hpLeft = (x, cnt, side) => maxHp(x, cnt, side) - x.worn;
+const power = id => POWERS[POOL[id].name];
+
+// a card at 0 DEF leaves; its powers and the Survie synergy may bring it back
+function fall(g, k, i, cnt, gain, ev) {
+  const side = g.s[k], x = side.slots[i], c = POOL[x.id], p = power(x.id);
+  side.slots[i] = null; ev.push({ k, i, out: x.id });
+  if (p?.revive && (x.back || 0) < p.revive) { side.slots[i] = { ...x, worn: 0, back: (x.back || 0) + 1, ba: (x.ba || 0) + (p.reviveAtk || 0) }; ev.push({ k, i, revive: x.id }); return; }
+  if (p?.toHand && !side.ret[x.id] && side.hand.length < S.handMax) { side.ret[x.id] = 1; side.hand.push(x.id); side.boost[x.id] = (side.boost[x.id] || 0) + (p.toHandAtk || 0); return; }
+  if (c.tok) return;
+  if (c.f === "survivors") { const b = bonus(cnt, "survivors"); if (b) { gain[k] += b; side.deck.push(x.id); } }
+}
+function hurt(g, k, i, n, cnt, gain, ev) { const x = g.s[k].slots[i]; if (!x || n <= 0) return; x.worn += n; ev.push({ k: 1 - k, i, hit: n }); if (hpLeft(x, cnt, g.s[k]) <= 0) fall(g, k, i, cnt, gain, ev); }
+function summon(g, k, i, tokName, n, ev, all) {
+  const side = g.s[k], spots = all ? [0, 1, 2, 3, 4] : [i - 1, i + 1];
+  let made = 0;
+  for (const j of spots) { if (made >= n) break; if (j < 0 || j > 4 || side.slots[j] || !open5(j, g.turn)) continue; side.slots[j] = { id: TOK[tokName], worn: 0, since: g.turn }; ev.push({ k, i: j, spawn: 1 }); made++; }
+}
+const famOn = (side, f, except) => side.slots.filter(x => x && x !== except && POOL[x.id].f === f);
+
+// apply one turn: plans are [[cardId, slot]...]; returns events for animation
+function resolve(g, plans) {
+  const ev = [], gain = [0, 0];
+  g.s.forEach((side, k) => { side.placed = []; for (const [id, slot] of plans[k]) { side.hand.splice(side.hand.indexOf(id), 1); side.slots[slot] = { id, worn: 0, since: g.turn, ba: side.boost[id] || 0 }; delete side.boost[id]; side.placed.push(slot); } });
+  // powers of the cards just placed, legendaries first
+  const plays = [0, 1].flatMap(k => g.s[k].placed.map(i => ({ k, i, x: g.s[k].slots[i] }))).sort((a, b) => POOL[b.x.id].r - POOL[a.x.id].r);
+  for (const { k, i, x } of plays) { const p = power(x.id); if (p?.play && g.s[k].slots[i] === x) p.play(g, k, i, x, gain, ev); }
+  const cnt = g.s.map(counts), dmg = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
+  for (let i = 0; i < 5; i++) for (const k of [0, 1]) {
+    const me = g.s[k], x = me.slots[i]; if (!x || (!S.strikeNow && x.since === g.turn)) continue;
+    const o = 1 - k, ti = target(i), y = g.s[o].slots[ti], a = atk(me, x, cnt[k], g.turn) * (power(x.id)?.twice ? 2 : 1);
+    if (y) dmg[o][ti] += a; else { gain[k] += a; ev.push({ k, i, pt: a }); }
+    const chip = POOL[x.id].f === "arcade" ? bonus(cnt[k], "arcade") : 0;
+    if (chip) for (const j of [ti - 1, ti + 1]) if (j >= 0 && j < 5 && !shielded(j) && g.s[o].slots[j]) dmg[o][j] += chip;
+  }
+  for (const k of [0, 1]) { const p = bonus(cnt[k], "strategists"); if (p) { const n = famOn(g.s[k], "strategists").length; if (n) gain[k] += p * n; } }
+  for (const k of [0, 1]) for (const x of g.s[k].slots) { const p = x && power(x.id); if (p?.turn) p.turn(g, k, x, gain); }
+  for (const k of [0, 1]) for (let i = 0; i < 5; i++) { const x = g.s[k].slots[i]; if (!x || !dmg[k][i]) continue;
+    if (S.trample) { const over = dmg[k][i] - Math.max(0, hpLeft(x, cnt[k], g.s[k])); if (over > 0) gain[1 - k] += over; }
+    hurt(g, k, i, dmg[k][i], cnt[k], gain, ev); }
+  for (const k of [0, 1]) { const c2 = counts(g.s[k]); g.s[k].slots.forEach((x, i) => { if (x && hpLeft(x, c2, g.s[k]) <= 0) fall(g, k, i, c2, gain, ev); }); }
+  g.s.forEach((side, k) => side.score += gain[k]);
+  g.log.unshift(`T${g.turn} · toi +${gain[0]}, bot +${gain[1]}`);
+  g.turn++;
+  for (const side of g.s) draw(side, g);
+  const [a, b] = g.s.map(x => x.score);
+  const spent = g.s.every(x => !x.deck.length && !x.hand.length && x.slots.every(y => !y));
+  if (Math.abs(a - b) >= S.goal || spent || g.turn > SAFETY_TURNS) g.over = a > b ? "win" : a < b ? "lose" : "draw";
+  return ev;
+}
+function draw(side, g) {
+  if (side.deck.length) { if (side.hand.length < S.handMax) side.hand.push(side.deck.shift()); return; }
+  if (!S.fatigue) return;
+  side.fat++; side.score -= side.fat;
+  if (S.boardFatigue && !side.slots.some(x => x && power(x.id)?.noFatigue)) { const c = counts(side); side.slots.forEach((x, i) => { if (x) { x.worn += side.fat; if (hpLeft(x, c, side) <= 0) side.slots[i] = null; } }); }
+  g.log.unshift(`Fatigue : −${side.fat}`);
+}
+
+// bot: tries placements against the board as it stands, the other side adding nothing
+function plan(g, k) {
+  const side = g.s[k], e = energy(g.turn), free = side.slots.map((x, i) => x || !open5(i, g.turn) ? -1 : i).filter(i => i >= 0), hand = side.hand;
+  let best = [], bw = -1e9;
+  const subsets = [];
+  const rec = (i, pick, cost) => { if (i === hand.length) { subsets.push(pick.slice()); return; } rec(i + 1, pick, cost); const c = POOL[hand[i]].cost; if (cost + c <= e && pick.length < free.length) { pick.push(hand[i]); rec(i + 1, pick, cost + c); pick.pop(); } };
+  rec(0, [], 0);
+  for (const sub of subsets) {
+    const perms = []; const pr = (rest, used, acc) => { if (!rest.length) { perms.push(acc.slice()); return; } for (const s of free) if (!used.has(s)) { used.add(s); acc.push([rest[0], s]); pr(rest.slice(1), used, acc); acc.pop(); used.delete(s); } };
+    pr(sub, new Set(), []);
+    for (const p of perms.length > 60 ? shuffle(perms).slice(0, 60) : perms) { const w = worth(g, k, p) + R() * .01; if (w > bw) { bw = w; best = p; } }
+  }
+  return best;
+}
+function cloneG(g) { return { turn: g.turn, over: null, log: [], s: g.s.map(x => ({ deck: x.deck.slice(), hand: x.hand.slice(), slots: x.slots.map(y => y && { ...y }), score: x.score, fat: x.fat, placed: [], boost: { ...x.boost }, ret: { ...x.ret } })) }; }
+function worth(g, k, p) {
+  const h = cloneG(g); const plans = k ? [[], p] : [p, []]; resolve(h, plans);
+  const val = side => side.slots.reduce((t, x) => t + (x ? (POOL[x.id].a + Math.max(0, POOL[x.id].d - x.worn)) * .6 : 0), 0);
+  return (h.s[k].score - h.s[1 - k].score) + val(h.s[k]) - val(h.s[1 - k]) + p.length * .1;
+}
+
+// UI
+let G, sel = null, mine = [], busy = false;
+const slotEl = (side, i, k) => { const x = side.slots[i]; const pend = k === 0 && mine.find(m => m[1] === i);
+  const inner = pend ? cardHtml(POOL[pend[0]], { cls: "new" }) : x ? cardHtml(POOL[x.id], { hp: hpLeft(x, counts(side), side), atk: atk(side, x, counts(side), G.turn), max: maxHp(x, counts(side), side) }) : "";
+  const locked = !open5(i, G.turn) && !x;
+  const can = k === 0 && sel !== null && !x && !pend && !locked;
+  const arrow = shielded(i) ? `<span class="arw" aria-hidden="true">${i === 0 ? "→" : "←"}</span>` : "";
+  return `<div class="slot${can ? " can" : ""}${locked ? " lock" : ""}${shielded(i) ? " edge" : ""}" data-k="${k}" data-i="${i}" ${k === 0 ? 'tabindex="0" role="button"' : ""} aria-label="Emplacement ${i + 1}${locked ? `, débloqué au tour ${UNLOCK[i]}` : ""}">${locked ? `<span class="lk">Tour ${UNLOCK[i]}</span>` : inner}${arrow}</div>`; };
+function cardHtml(c, o = {}) {
+  const a = o.atk ?? c.a, d = o.hp ?? c.d;
+  return `<div class="card ${o.cls || ""}" data-r="${c.r}" style="--fc:${FAM[c.f].c}" data-id="${c.id}" title="${esc(c.name)} · ${FAM[c.f].n} · ${R5[c.r]}${powerText(c) ? " · " + esc(powerText(c)) : ""}" ${o.btn ? 'tabindex="0" role="button"' : ""}>
+    ${c.tok ? "" : `<span class="c">${c.cost}</span>`}<span class="t">${esc(c.name)}</span><span class="ic">${icon(c.f)}</span>${POWERS[c.name] ? `<span class="pw">★ ${esc(POWERS[c.name].n)}</span>` : c.r === 3 ? `<span class="pw">Lien</span>` : ""}
+    <span class="st"><span class="a">${a}${a > c.a ? '<span class="bon">▲</span>' : ""}</span><span class="d">${d}${o.max && o.max !== d ? `<small>/${o.max}</small>` : ""}</span></span></div>`;
+}
+function synHtml(side) { const c = counts(side); return FK.map(f => { const n = c[f] || 0, t = tier(n); return `<button type="button" class="chip ${t ? "on" : ""} ${t === 2 ? "on2" : ""}" style="--fc:${FAM[f].c}" data-fam="${f}" data-n="${n}" aria-label="${FAM[f].n} : ${n}, voir la synergie">${icon(f)}<span>${FAM[f].n}</span><span class="sp"></span><b>${n}</b></button>`; }).join(""); }
+function render() {
+  const [me, foe] = G.s;
+  
+  $("turnInfo").textContent = `Tour ${G.turn}`; $("myName").textContent = `Toi · ${ELO.me}`;
+  $("myScore").textContent = me.score; $("foeScore").textContent = foe.score;
+  const lead = me.score - foe.score, w = Math.min(50, Math.abs(lead) / S.goal * 50);
+  $("tugFill").style.left = lead >= 0 ? "50%" : (50 - w) + "%"; $("tugFill").style.width = w + "%"; $("tugFill").className = lead < 0 ? "neg" : "";
+  $("tugNum").textContent = `${lead > 0 ? "+" : ""}${lead} / ${S.goal}`; $("tug").setAttribute("aria-valuenow", lead);
+  $("foeMeta").textContent = `Main ${foe.hand.length} · Pioche ${foe.deck.length}${foe.fat ? ` · Fatigue ${foe.fat}` : ""}`;
+  $("myMeta").textContent = `Pioche ${me.deck.length}${me.fat ? ` · Fatigue ${me.fat}` : ""}`;
+  $("foeHand").innerHTML = foe.hand.map(() => '<div class="back"></div>').join("");
+  $("foeRow").innerHTML = [0, 1, 2, 3, 4].map(i => slotEl(foe, i, 1)).join("");
+  $("myRow").innerHTML = [0, 1, 2, 3, 4].map(i => slotEl(me, i, 0)).join("");
+  $("foeSyn").innerHTML = synHtml(foe); $("mySyn").innerHTML = synHtml({ slots: me.slots.map((x, i) => x || (mine.find(m => m[1] === i) ? { id: mine.find(m => m[1] === i)[0], worn: 0 } : null)) });
+  const e = energy(G.turn), spent = mine.reduce((t, m) => t + POOL[m[0]].cost, 0);
+  $("energy").textContent = `Énergie ${e - spent} / ${e}`;
+  $("fat").textContent = me.deck.length ? "" : "Pioche vide : fatigue croissante";
+  const placedIds = mine.map(m => m[0]);
+  $("hand").innerHTML = me.hand.filter(id => !placedIds.includes(id)).map(id => { const c = POOL[id]; return cardHtml(c, { btn: true, cls: (sel === id ? "sel " : "") + (c.cost > e - spent ? "no" : "") }); }).join("");
+  $("log").innerHTML = G.log.slice(0, 30).map(l => `<p>${esc(l)}</p>`).join("");
+  $("goBtn").disabled = busy || !!G.over;
+  $("mid").textContent = `Tour ${G.turn} · ` + (G.over ? "Partie terminée" : sel !== null ? (powerText(POOL[sel]) ? `${POOL[sel].name} · ${powerText(POOL[sel])}` : "Choisis un emplacement libre") : mine.length ? "Touche une carte posée pour la reprendre" : "Pose tes cartes, puis révèle.");
+}
+// Elo: 1200 to start, K of 40 for the first 10 games, then 20
+const LADDER = [["PixelNomad", 1480], ["Lyra_TCG", 1405], ["Kraken88", 1350], ["Moustache", 1290], ["NeoRonin", 1245], ["Biscotte", 1190], ["Vaporwave", 1150], ["Glitchy", 1095], ["Ptitbot", 1030], ["Rookie42", 960]];
+let ELO = { me: 1200, games: 0, hist: [], ladder: Object.fromEntries(LADDER) };
+try { const e = JSON.parse(localStorage.getItem("duelProtoElo")); if (e) ELO = Object.assign(ELO, e); } catch {}
+const saveElo = () => { try { localStorage.setItem("duelProtoElo", JSON.stringify(ELO)) } catch {} };
+const expected = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
+let foe = null;
+function pickFoe() { const near = Object.entries(ELO.ladder).sort((a, b) => Math.abs(a[1] - ELO.me) - Math.abs(b[1] - ELO.me)).slice(0, 3); return near[Math.floor(R() * near.length)][0]; }
+function rate(result) {
+  const k = ELO.games < 10 ? 40 : 20, them = ELO.ladder[foe], sc = { win: 1, draw: .5, lose: 0 }[result];
+  const d = Math.round(k * (sc - expected(ELO.me, them)));
+  ELO.me += d; ELO.ladder[foe] = them - d; ELO.games++; ELO.hist.unshift(`${{ win: "V", draw: "N", lose: "D" }[result]} ${foe} ${d >= 0 ? "+" : ""}${d}`); ELO.hist = ELO.hist.slice(0, 10); saveElo();
+  return d;
+}
+function eloTable() {
+  const rows = [...Object.entries(ELO.ladder), ["Toi", ELO.me]].sort((a, b) => b[1] - a[1]);
+  $("eloTable").innerHTML = `<tr><th>#</th><th>Joueur</th><th>Elo</th></tr>` + rows.map(([n, e], i) => `<tr${n === "Toi" ? ' style="color:var(--cost)"' : ""}><td>${i + 1}</td><td>${esc(n)}</td><td>${e}</td></tr>`).join("");
+  $("eloHist").textContent = ELO.games ? `${ELO.games} partie(s) classée(s). Dernières : ${ELO.hist.join(" · ")}` : "Aucune partie classée pour l'instant.";
+}
+function start() {
+  foe = pickFoe(); $("foeName").textContent = `${foe} · ${ELO.ladder[foe]}`;
+  const r = rnd(Date.now() & 0xffffffff); R = r;
+  const a = PRESETS[myDeck]?.cards() || [], b = PRESETS[foeDeck]?.cards() || [];
+  if (a.length !== S.deckSize) { myDeck = "mono-shooters"; }
+  G = newGame(PRESETS[myDeck].cards(), PRESETS[foeDeck].cards().length === S.deckSize ? PRESETS[foeDeck].cards() : PRESETS.random.cards(), r);
+  mine = []; sel = null; busy = false; render();
+}
+$("hand").addEventListener("click", e => { const c = e.target.closest(".card"); if (!c || busy) return; hideTip(); const id = +c.dataset.id; const spent = mine.reduce((t, m) => t + POOL[m[0]].cost, 0);
+  if (POOL[id].cost > energy(G.turn) - spent) { $("mid").textContent = "Pas assez d'énergie"; return; } sel = sel === id ? null : id; render(); });
+$("hand").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.target.click(); } });
+$("myRow").addEventListener("click", e => { const s = e.target.closest(".slot"); if (!s || busy || G.over) return; const i = +s.dataset.i;
+  const pend = mine.findIndex(m => m[1] === i); if (pend >= 0) { mine.splice(pend, 1); render(); return; }
+  if (sel !== null && !G.s[0].slots[i] && open5(i, G.turn)) { mine.push([sel, i]); sel = null; render(); } });
+$("myRow").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.target.click(); } });
+const wait = ms => new Promise(r => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms));
+$("goBtn").addEventListener("click", async () => {
+  if (busy || G.over) return; busy = true;
+  const foePlan = plan(G, 1); const myPlan = mine.slice(); mine = [];
+  // show both placements first
+  const pre = cloneG(G); for (const [k, p] of [[0, myPlan], [1, foePlan]]) for (const [id, s] of p) { pre.s[k].hand.splice(pre.s[k].hand.indexOf(id), 1); pre.s[k].slots[s] = { id, worn: 0, since: G.turn }; }
+  const keep = G; G = pre; render();
+  let top = 1;
+  for (const [k, p] of [[0, myPlan], [1, foePlan]]) for (const [id, slot] of p) { const el = $(k ? "foeRow" : "myRow").children[slot]?.querySelector(".card"); if (el) el.classList.add("play"); top = Math.max(top, POOL[id].r); }
+  const legends = [...myPlan.map(p => [0, p[0]]), ...foePlan.map(p => [1, p[0]])].filter(([, id]) => POOL[id].r === 5);
+  if (legends.length) { const [k, id] = legends[0]; $("legendTxt").innerHTML = `<b>${k ? esc(foe) + " joue" : "Tu joues"} une légendaire</b><span>${esc(POOL[id].name)}</span><em>${esc(POWERS[POOL[id].name]?.n || "")} : ${esc(POWERS[POOL[id].name]?.d || "")}</em>`;
+    $("legend").classList.remove("on"); void $("legend").offsetWidth; $("legend").classList.add("on"); }
+  await wait(top === 5 ? 1700 : top === 4 ? 950 : top === 3 ? 700 : 520); $("legend").classList.remove("on"); G = keep;
+  const ev = resolve(G, [myPlan, foePlan]);
+  G.s.forEach(s => s.placed = []); render();
+  for (const x of ev) if (x.spawn || x.revive) { const el = $(x.k ? "foeRow" : "myRow").children[x.i]?.querySelector(".card"); if (el) el.classList.add(x.spawn ? "spawn" : "play"); }
+  for (const x of ev) if (x.pt || x.hit) { const row = x.k === 0 ? (x.pt ? "myRow" : "foeRow") : (x.pt ? "foeRow" : "myRow"); const el = $(row).children[x.i]; if (!el) continue;
+    const d = document.createElement("span"); d.className = "dmg" + (x.pt ? " pt" : ""); d.textContent = x.pt ? "+" + x.pt : "−" + x.hit; el.append(d); }
+  await wait(900); busy = false; render();
+  if (G.over) { $("endRes").textContent = { win: "Victoire", lose: "Défaite", draw: "Égalité" }[G.over]; const before = ELO.me, d = rate(G.over); $("endTxt").textContent = `Avance finale ${G.s[0].score - G.s[1].score > 0 ? "+" : ""}${G.s[0].score - G.s[1].score} en ${G.turn - 1} tours. Elo ${before} → ${ELO.me} (${d >= 0 ? "+" : ""}${d}) contre ${foe}.`; open("endSheet"); }
+});
+// sheets
+const open = id => $(id).classList.add("open");
+document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e => { if (e.target === s || e.target.hasAttribute("data-close")) s.classList.remove("open"); }));
+addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".sheet.open").forEach(s => s.classList.remove("open")); });
+$("forceBtn").onclick = () => document.body.classList.add("force");
+$("againBtn").onclick = () => { $("endSheet").classList.remove("open"); start(); };
+$("newBtn").onclick = start;
+$("eloBtn").onclick = () => { eloTable(); open("eloSheet"); };
+$("eloReset").onclick = () => { ELO = { me: 1200, games: 0, hist: [], ladder: Object.fromEntries(LADDER) }; saveElo(); eloTable(); start(); };
+$("menuList").innerHTML = ["eloBtn", "rulesBtn", "deckBtn", "setBtn", "simBtn", "newBtn"].map(id => `<button class="btn" data-go="${id}">${$(id).textContent}</button>`).join("");
+$("menuList").onclick = e => { const b = e.target.closest("[data-go]"); if (!b) return; $("menuSheet").classList.remove("open"); $(b.dataset.go).click(); };
+$("menuBtn").onclick = () => open("menuSheet");
+function rulesHtml() {
+  $("rulesList").innerHTML = [
+    `Deck de ${S.deckSize} cartes, toutes différentes. Main de départ : ${S.handStart} cartes, ${S.handMax} au maximum. Une carte piochée par tour, sauf main pleine.`,
+    `Chaque tour, les deux joueurs posent en secret, puis tout est révélé. L'énergie vaut ${S.eStart} au tour 1, +1 par tour, jusqu'à ${S.eMax}.`,
+    `Le plateau a 5 emplacements par joueur, face à face. Chaque carte frappe l'emplacement d'en face (sauf les bords)${S.strikeNow ? ", dès le tour où elle est posée" : ", à partir du tour suivant"} : elle retire son ATQ à la DEF de la carte adverse, ou marque son ATQ en points si l'emplacement est vide.`,
+    S.unlock ? `Les emplacements s'ouvrent sur les 3 premiers tours : le centre au tour 1, ses deux voisins au tour 2, les deux bords au tour 3.` : `Les 5 emplacements sont ouverts dès le tour 1.`,
+    S.flank ? `Les deux bords frappent l'emplacement adverse un cran plus au centre, et personne ne peut les frapper : ils marquent dès que cet emplacement est vide.` : `Les bords frappent en face, comme les autres.`,
+    (S.trample ? `Les dégâts au-delà de la DEF restante d'une carte passent et comptent comme points. ` : ``) + `Glisse une carte de ta main sur un emplacement libre pour la poser (ou touche la carte puis l'emplacement). Touche une famille sur le côté pour voir sa synergie, une carte du plateau pour ses détails, et reste appuyé sur une carte de ta main.` , `Une carte à 0 DEF quitte le plateau. On voit le plateau adverse, jamais sa main.`,
+    `Classement Elo : tu commences à 1200, et chaque partie contre un adversaire du classement le fait bouger.`, `Une seule barre d'avance : tes points la poussent vers toi, ceux du bot vers lui. Le premier à mener de ${S.goal} points gagne. Sinon, celui qui mène gagne quand plus personne n'a de carte.`,
+    S.fatigue ? `Fatigue : dès que ta pioche est vide, elle monte à chaque tour (1, puis 2, puis 3…). La barre recule d'autant` + (S.boardFatigue ? ` et chacune de tes cartes en jeu perd autant de DEF. Les plateaux se vident, et celui qui mène sur la barre finit par gagner.` : `.`) : `Fatigue désactivée.`,
+    `Familles : avec ${S.tiers[0]} cartes d'une même famille sur ton plateau, sa synergie s'active ; à ${S.tiers[1]}, elle se renforce.${S.legendDouble ? " Une légendaire compte pour deux." : ""}`
+  ].map(t => `<li>${esc(t)}</li>`).join("");
+  $("powRules").innerHTML = CARDS.filter(c => POWERS[c.name]).sort((a, b) => b.r - a.r).map(c => `<div class="fam">${icon(c.f)}<span><b style="color:var(--c${c.r})">${esc(c.name)}</b> · ${R5[c.r]}</span><span>${esc(POWERS[c.name].n)} : ${esc(POWERS[c.name].d)}</span><span></span></div>`).join("");
+  $("famRules").innerHTML = FK.map(f => `<div class="fam">${icon(f)}<b>${FAM[f].n}</b><span>${esc(FAM[f].s)} : ${esc(FAM[f].d(...S.syn[f]))}</span><span></span></div>`).join("");
+}
+$("rulesBtn").onclick = () => { rulesHtml(); open("rulesSheet"); };
+const SETS = [["goal", "Avance pour gagner"], ["handStart", "Main de départ"], ["handMax", "Main maximum"], ["deckSize", "Cartes par deck"], ["eStart", "Énergie au tour 1"], ["eMax", "Énergie maximum"]];
+const TOG = [["fatigue", "Fatigue quand la pioche est vide"], ["strikeNow", "Une carte frappe le tour où elle est posée"], ["legendDouble", "Une légendaire compte double pour sa famille"], ["unlock", "Emplacements débloqués sur les 3 premiers tours"], ["flank", "Les bords frappent un cran vers le centre et sont intouchables"], ["trample", "Les dégâts en trop sur une carte comptent comme points"], ["boardFatigue", "La fatigue use aussi tes cartes en jeu"]];
+function setForm() {
+  $("setGrid").innerHTML = SETS.map(([k, l]) => `<label class="f">${l} <input type="number" id="s-${k}" value="${S[k]}" min="1" max="99"></label>`).join("")
+    + `<label class="f">Palier 1 (cartes) <input type="number" id="s-t0" value="${S.tiers[0]}" min="1" max="5"></label><label class="f">Palier 2 (cartes) <input type="number" id="s-t1" value="${S.tiers[1]}" min="1" max="5"></label>`
+    + TOG.map(([k, l]) => `<label class="f">${l} <input type="checkbox" id="s-${k}" ${S[k] ? "checked" : ""} style="width:22px;height:22px"></label>`).join("");
+  $("synGrid").innerHTML = FK.map(f => `<div class="fam">${icon(f)}<span><b>${FAM[f].n}</b> · ${esc(FAM[f].s)}</span><input type="number" id="y-${f}-0" value="${S.syn[f][0]}" min="0" max="9" aria-label="${FAM[f].n} palier 1"><input type="number" id="y-${f}-1" value="${S.syn[f][1]}" min="0" max="9" aria-label="${FAM[f].n} palier 2"></div>`).join("");
+}
+function readForm() {
+  for (const [k] of SETS) S[k] = Math.max(1, +$("s-" + k).value || DEF_SET[k]);
+  S.tiers = [+$("s-t0").value || 2, +$("s-t1").value || 4];
+  for (const [k] of TOG) S[k] = $("s-" + k).checked ? 1 : 0;
+  for (const f of FK) S.syn[f] = [+$(`y-${f}-0`).value || 0, +$(`y-${f}-1`).value || 0];
+  save();
+}
+$("setBtn").onclick = () => { setForm(); open("setSheet"); };
+$("applySet").onclick = () => { readForm(); start(); };
+$("resetSet").onclick = () => { S = structuredClone(DEF_SET); save(); setForm(); };
+// decks
+let tab = "shooters";
+function deckForm() {
+  const opts = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.n)}</option>`).join("");
+  $("myDeckSel").innerHTML = opts; $("foeDeckSel").innerHTML = opts; $("myDeckSel").value = myDeck; $("foeDeckSel").value = foeDeck;
+  $("poolTabs").innerHTML = FK.map(f => `<button class="btn ${tab === f ? "on" : ""}" data-f="${f}">${FAM[f].n}</button>`).join("");
+  $("pool").innerHTML = CARDS.filter(c => c.f === tab).map(c => cardHtml(c, { btn: true, cls: custom.includes(c.id) ? "in" : "" })).join("");
+  $("customCount").textContent = `${custom.length} / ${S.deckSize}`;
+}
+$("deckBtn").onclick = () => { deckForm(); open("deckSheet"); };
+$("poolTabs").onclick = e => { const b = e.target.closest("button"); if (b) { tab = b.dataset.f; deckForm(); } };
+$("pool").onclick = e => { const c = e.target.closest(".card"); if (!c) return; const id = +c.dataset.id; const at = custom.indexOf(id);
+  if (at >= 0) custom.splice(at, 1); else if (custom.length < S.deckSize) custom.push(id); try { localStorage.setItem("duelProtoCustom", JSON.stringify(custom)) } catch {} deckForm(); };
+$("clearCustom").onclick = () => { custom = []; deckForm(); };
+$("applyDeck").onclick = () => { myDeck = $("myDeckSel").value; foeDeck = $("foeDeckSel").value;
+  if (myDeck === "custom" && custom.length !== S.deckSize) { myDeck = "mono-shooters"; }
+  try { localStorage.setItem("duelProtoDecks", JSON.stringify({ my: myDeck, foe: foeDeck })) } catch {} start(); };
+// balance: bot vs bot between mono decks
+let turnsSum = 0, games = 0, capped = 0;
+function botGame(a, b, r) { R = r; const g = newGame(a, b, r); while (!g.over) resolve(g, [plan(g, 0), plan(g, 1)]); turnsSum += g.turn - 1; games++; if (g.turn > SAFETY_TURNS) capped++; return g.over === "win" ? 1 : g.over === "lose" ? 0 : .5; }
+$("simBtn").onclick = () => open("simSheet");
+$("simRun").onclick = () => {
+  const keys = FK.map(f => "mono-" + f), n = Math.max(10, +$("simN").value || 40), decks = keys.map(k => PRESETS[k].cards()), res = {}, pairs = [];
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) pairs.push([i, j]);
+  let p = 0, done = 0; const r = rnd(42), total = pairs.length * n, keepR = R;
+  const step = () => { const t0 = performance.now();
+    while (p < pairs.length && performance.now() - t0 < 40) { const [i, j] = pairs[p], key = i + "-" + j; res[key] = res[key] || 0; const played = done - p * n;
+      res[key] += played % 2 ? 1 - botGame(decks[j], decks[i], r) : botGame(decks[i], decks[j], r); done++; if (done - p * n >= n) p++; }
+    $("simProg").textContent = `${done} / ${total} parties`;
+    if (p < pairs.length) setTimeout(step, 0); else { R = keepR; table(); $("simProg").textContent = `${total} parties · ${(turnsSum / games).toFixed(1)} tours en moyenne${capped ? `, ${capped} partie(s) sans fin` : ``}`; turnsSum = games = capped = 0; } };
+  const table = () => { const w = (i, j) => i < j ? res[i + "-" + j] / n : 1 - res[j + "-" + i] / n;
+    $("simTable").innerHTML = `<tr><th>Gagne contre</th>${FK.map(f => `<th>${FAM[f].n}</th>`).join("")}<th>Moyenne</th></tr>` + FK.map((f, i) => { const row = FK.map((_, j) => i === j ? "<td>—</td>" : `<td>${Math.round(w(i, j) * 100)} %</td>`).join(""); const avg = FK.reduce((t, _, j) => t + (i === j ? 0 : w(i, j)), 0) / (FK.length - 1); return `<tr><th>${icon(f)} ${FAM[f].n}</th>${row}<td><b style="color:${avg > .58 ? "var(--bad)" : avg < .42 ? "var(--def)" : "var(--ok)"}">${Math.round(avg * 100)} %</b></td></tr>`; }).join(""); };
+  step();
+};
+
+// helpers: tap a family for its synergy, tap a board card or hold a hand card for its details
+const tip = $("tip");
+function showTip(html, color, anchor) {
+  tip.innerHTML = html; tip.style.setProperty("--tc", color); tip.classList.add("on");
+  const r = anchor.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = r.left + r.width / 2 - w / 2, y = r.top - h - 8;
+  if (y < 6) y = r.bottom + 8;
+  if (y + h > innerHeight - 6) y = Math.max(6, innerHeight - h - 6);
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.classList.remove("on");
+function famTip(f, n, mine, anchor) {
+  const t = tier(n), names = (mine ? G.s[0] : G.s[1]).slots.filter(x => x && POOL[x.id].f === f).map(x => POOL[x.id].name);
+  showTip(`<h4>${icon(f)} ${FAM[f].n}</h4><div class="sub">${esc(FAM[f].s)} · ${n} sur ${mine ? "ton" : "son"} plateau${S.legendDouble ? " · une légendaire compte pour deux" : ""}</div>
+    <ol>${S.tiers.map((k, i) => `<li class="${t > i ? "on" : ""}"><b>${k}</b><span>${esc(FAM[f].t(S.syn[f][i]))}</span></li>`).join("")}</ol>
+    ${names.length ? `<p class="sub">En jeu : ${names.map(esc).join(", ")}</p>` : ""}
+    <p class="sub">Cartes de la famille avec un pouvoir : ${CARDS.filter(c => c.f === f && POWERS[c.name]).map(c => esc(c.name)).join(", ")}.</p>`, FAM[f].c, anchor);
+}
+function cardTip(id, x, side, anchor) {
+  const c = POOL[id], cnt = side ? counts(side) : {}, a = x ? atk(side, x, cnt, G.turn) : c.a + (side?.boost?.[id] || 0), hp = x ? hpLeft(x, cnt, side) : c.d, mx = x ? maxHp(x, cnt, side) : c.d;
+  const p = POWERS[c.name], rc = `var(--c${c.r || 1})`;
+  showTip(`<h4>${icon(c.f)} ${esc(c.name)}</h4><div class="sub">${FAM[c.f].n} · ${R5[c.r]}</div>
+    <div class="stats">${c.tok ? "" : `<span class="c">${c.cost}<small>coût</small></span>`}<span class="a">${a}<small>ATQ${a !== c.a ? ` (base ${c.a})` : ""}</small></span><span class="d">${hp}${mx !== hp ? `/${mx}` : ""}<small>DEF${mx !== c.d ? ` (base ${c.d})` : ""}</small></span></div>
+    ${p ? `<p class="pw2"><b>★ ${esc(p.n)}</b> : ${esc(p.d)}</p>` : ""}
+    ${c.r === 3 ? `<p class="pw2"><b>Lien</b> : ${esc(LINK.d(c.f))}</p>` : ""}
+    ${c.tok ? `<p class="sub">Invoquée par un pouvoir. Elle compte pour la synergie ${FAM[c.f].n}.</p>` : ""}
+    <p class="sub">Synergie ${FAM[c.f].n} : ${esc(FAM[c.f].d(...S.syn[c.f]))}</p>`, rc, anchor);
+}
+document.addEventListener("click", e => {
+  const chip = e.target.closest(".chip");
+  if (chip) { famTip(chip.dataset.fam, +chip.dataset.n, !!chip.closest("#mySyn"), chip); e.stopPropagation(); return; }
+  const bc = e.target.closest("#foeRow .card, #myRow .card:not(.new)");
+  if (bc) { const k = bc.closest("#foeRow") ? 1 : 0, i = +bc.closest(".slot").dataset.i, x = G.s[k].slots[i]; if (x) { cardTip(x.id, x, G.s[k], bc); e.stopPropagation(); return; } }
+  if (!e.target.closest("#tip")) hideTip();
+}, true);
+// hold a hand card for its details, or drag it onto a free slot to play it
+let hold = null, held = false, drag = null, dragged = false;
+const spentNow = () => mine.reduce((t, m) => t + POOL[m[0]].cost, 0);
+const canSlot = i => !G.s[0].slots[i] && !mine.some(m => m[1] === i) && open5(i, G.turn);
+const slotAt = (x, y) => document.elementFromPoint(x, y)?.closest("#myRow .slot");
+$("hand").addEventListener("pointerdown", e => { const c = e.target.closest(".card"); if (!c || busy || G.over) return; held = false; dragged = false; clearTimeout(hold);
+  drag = { c, id: +c.dataset.id, x0: e.clientX, y0: e.clientY, pid: e.pointerId, ghost: null };
+  hold = setTimeout(() => { if (drag && !drag.ghost) { held = true; cardTip(drag.id, null, G.s[0], c); } }, 450); });
+addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.ghost) {
+    if (Math.hypot(dx, dy) < 10) return;
+    clearTimeout(hold); hideTip();
+    if (POOL[drag.id].cost > energy(G.turn) - spentNow()) { $("mid").textContent = "Pas assez d'énergie"; drag = null; return; }
+    const r = drag.c.getBoundingClientRect(), g = drag.c.cloneNode(true);
+    g.classList.add("ghost"); g.style.width = r.width + "px"; g.style.height = r.height + "px"; document.body.append(g);
+    drag.ghost = g; drag.w = r.width; drag.h = r.height; drag.c.classList.add("lifted"); dragged = true; sel = null;
+    [...$("myRow").children].forEach((el, i) => el.classList.toggle("can", canSlot(i)));
+  }
+  drag.ghost.style.transform = `translate(${e.clientX - drag.w / 2}px, ${e.clientY - drag.h * .6}px) rotate(${Math.max(-10, Math.min(10, dx / 20))}deg)`;
+  const over = slotAt(e.clientX, e.clientY);
+  [...$("myRow").children].forEach(el => el.classList.toggle("hover", el === over && el.classList.contains("can")));
+});
+const endDrag = e => {
+  clearTimeout(hold);
+  if (!drag || (e && e.pointerId !== drag.pid)) return;
+  const d = drag; drag = null;
+  if (!d.ghost) return;
+  d.ghost.remove();
+  const over = e && slotAt(e.clientX, e.clientY), i = over ? +over.dataset.i : -1;
+  if (i >= 0 && canSlot(i)) mine.push([d.id, i]);
+  render();
+};
+addEventListener("pointerup", endDrag); addEventListener("pointercancel", endDrag);
+$("hand").addEventListener("click", e => { if (held || dragged) { e.stopImmediatePropagation(); held = dragged = false; } }, true);
+$("hand").addEventListener("contextmenu", e => { if (e.target.closest(".card")) e.preventDefault(); });
+$("hand").addEventListener("mouseover", e => { const c = e.target.closest(".card"); if (c && matchMedia("(hover:hover)").matches) cardTip(+c.dataset.id, null, G.s[0], c); });
+$("hand").addEventListener("mouseleave", hideTip);
+addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+window.claude?.hot?.snapshot?.(() => ({ S }));
+start();
+}
+</script>
+</body>
+</html>

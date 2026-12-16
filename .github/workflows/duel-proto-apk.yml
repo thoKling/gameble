@@ -1,0 +1,29 @@
+name: Duel prototype APK
+
+on:
+  push:
+    branches: [ duel-proto-apk ]
+    paths: [ "proto-android/**", ".github/workflows/duel-proto-apk.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the debug APK
+        working-directory: proto-android
+        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon assembleDebug
+      - name: Commit the APK to the branch
+        run: |
+          mkdir -p apk
+          cp proto-android/app/build/outputs/apk/debug/app-debug.apk apk/duel-prototype.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add -f apk/duel-prototype.apk
+          git commit -m "Add the duel prototype APK [skip ci]"
+          git push
