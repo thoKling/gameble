@@ -3,6 +3,10 @@
   container-type: inline-size;
 }
 
+.register__frame {
+  display: contents;
+}
+
 /* ---- Overview: the viewer's luck, the gauge, the period's figures ---- */
 
 .register__overview {
@@ -20,10 +24,6 @@
 
 .register__mine-label {
   margin: 0;
-  color: var(--color-accent);
-  font: var(--font-kicker);
-  letter-spacing: var(--tracking-kicker);
-  text-transform: uppercase;
 }
 
 .register__mine-index {

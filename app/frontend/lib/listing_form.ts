@@ -1,4 +1,4 @@
-import { amountDigits } from "./amount"
+import { amountDigits, groupDigits } from "./amount"
 import type { Rarity } from "./card_types"
 
 export type Layout = "wide" | "phone"
@@ -15,15 +15,23 @@ export type Edition = {
   free: number
   minimum: number
   stamp: number
-  order: number | null
+  start: number | null
 }
 
 export type Refusal = { field: Field; code: RefusalCode }
 
+// What the server worked out for the typed start: the commission, the amount received, the price the auction opens at and the orders left under it.
+export type Figures = {
+  commission: number | null
+  received: number | null
+  opening: number | null
+  left: readonly number[]
+}
+
 export type ListingState = {
   editions: Readonly<Record<string, Edition>>
   loaded: readonly string[]
-  basisPoints: number
+  figures: Figures | null
   chosen: string | null
   start: string
   duration: string
@@ -38,10 +46,9 @@ export type Lines = {
   received: number | null
 }
 
-export type Typed = Readonly<{ start: string; duration: string }>
+export type Opening = { price: number | null; left: readonly number[] }
 
-const BASIS_POINTS = 10_000n
-const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER)
+export type Typed = Readonly<{ start: string; duration: string }>
 
 function byRef(editions: readonly Edition[]): Record<string, Edition> {
   return Object.fromEntries(editions.map((edition) => [edition.ref, edition]))
@@ -50,32 +57,24 @@ function byRef(editions: readonly Edition[]): Record<string, Edition> {
 // The cells loaded in the grid are `loaded`; `editions` also keeps the chosen one when no loaded page holds its cell.
 export function start(
   editions: readonly Edition[],
-  basisPoints: number,
   typed: Typed,
   chosen: string | null,
   layout: Layout,
   loaded: readonly string[] = editions.map((edition) => edition.ref),
+  figures: Figures | null = null,
 ): ListingState {
   const byRefs = byRef(editions)
   const known = chosen !== null && chosen in byRefs ? chosen : null
   return {
     editions: byRefs,
     loaded,
-    basisPoints,
+    figures,
     chosen: known,
     ...typed,
     layout,
     step: known === null ? 1 : 2,
     shown: null,
   }
-}
-
-export function commission(price: bigint, basisPoints: number): bigint {
-  return (price * BigInt(basisPoints)) / BASIS_POINTS
-}
-
-export function received(price: bigint, basisPoints: number): bigint {
-  return price - commission(price, basisPoints)
 }
 
 export function amountOf(text: string): bigint | null {
@@ -92,9 +91,24 @@ export function know(state: ListingState, editions: readonly Edition[], loaded: 
   return { ...state, editions: { ...state.editions, ...byRef(editions) }, loaded }
 }
 
-export function choose(state: ListingState, ref: string): ListingState {
+// The start the seller has not typed: empty, or the lowest order's price the chosen edition prefilled.
+function untouched(state: ListingState): boolean {
+  const prefilled = chosenEdition(state)?.start ?? null
+  const typed = amountOf(state.start)
+  return state.start.trim() === "" || (prefilled !== null && typed === BigInt(prefilled))
+}
+
+// Choosing an edition whose orders exist starts the auction at the start the server prefilled for it.
+export function choose(state: ListingState, ref: string, locale = "en"): ListingState {
   if (!(ref in state.editions)) return state
-  return { ...state, chosen: ref, step: 2, shown: null }
+  const prefilled = state.editions[ref].start
+  const start = untouched(state) ? (prefilled === null ? "" : groupDigits(String(prefilled), locale)) : state.start
+  const figures = ref === state.chosen ? state.figures : null
+  return { ...state, chosen: ref, step: 2, shown: null, start, figures }
+}
+
+export function figured(state: ListingState, figures: Figures): ListingState {
+  return { ...state, figures }
 }
 
 export function back(state: ListingState): ListingState {
@@ -126,22 +140,21 @@ export function refusal(state: ListingState): Refusal | null {
   return null
 }
 
-export function validate(state: ListingState): ListingState {
-  return { ...state, shown: refusal(state) }
+// What the typed start does with the chosen edition's orders: the price the auction opens at, and the orders under the start that stay open.
+export function opening(state: ListingState): Opening | null {
+  const figures = state.figures
+  if (!chosenEdition(state) || !positive(amountOf(state.start)) || !figures) return null
+  if (figures.opening === null && figures.left.length === 0) return null
+  return { price: figures.opening, left: figures.left }
 }
 
-function safeFigure(price: bigint | null): number | null {
-  return price !== null && price <= MAX_SAFE ? Number(price) : null
+export function validate(state: ListingState): ListingState {
+  return { ...state, shown: refusal(state) }
 }
 
 export function lines(state: ListingState): Lines | null {
   const edition = chosenEdition(state)
   if (!edition) return null
-  const price = amountOf(state.start)
-  const fits = price !== null && price <= MAX_SAFE
-  return {
-    stamp: edition.stamp,
-    commission: fits ? safeFigure(commission(price, state.basisPoints)) : null,
-    received: fits ? safeFigure(received(price, state.basisPoints)) : null,
-  }
+  const typed = positive(amountOf(state.start)) ? state.figures : null
+  return { stamp: edition.stamp, commission: typed?.commission ?? null, received: typed?.received ?? null }
 }

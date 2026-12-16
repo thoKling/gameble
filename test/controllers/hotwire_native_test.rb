@@ -1,8 +1,12 @@
 require "test_helper"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/game/test/support/friendships"
+require_relative "../../app/domains/game/test/support/achievement_records"
 
 class HotwireNativeTest < ActionDispatch::IntegrationTest
   include SteamSignIn
+  include Friendships
+  include AchievementRecords
 
   APP = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " \
     "Hotwire Native iOS; Turbo Native iOS; bridge-components: [haptics push-permission share]".freeze
@@ -32,6 +36,12 @@ class HotwireNativeTest < ActionDispatch::IntegrationTest
     assert_select "div[hidden][data-controller~='bridge--screen'][data-bridge--screen-label-value=Pont]"
   end
 
+  test "the native bar's markup on a screen is captured for the browser tests" do
+    get friends_path(locale: :en), headers: { "User-Agent" => APP_WITH_BAR }
+
+    assert_html_fixture "native_top_bar", ".top-bar__end[data-controller='bridge--top-bar']"
+  end
+
   test "an app with the native bar gets the same counts, bell and menu on every screen, without a page bar of its own" do
     [ home_path(locale: :en), library_path(locale: :en), booster_path(locale: :en), me_path(locale: :en) ].each do |path|
       get path, headers: { "User-Agent" => APP_WITH_BAR }
@@ -52,7 +62,7 @@ class HotwireNativeTest < ActionDispatch::IntegrationTest
   end
 
   test "the native bar carries the trades and duels badges for their tabs and the invitations for the older apps" do
-    Game::Invitation.create!(sender_id: accounts_players(:moderator).id, recipient_id: accounts_players(:player).id)
+    invite!(accounts_players(:moderator), accounts_players(:player))
 
     get booster_path(locale: :en), headers: { "User-Agent" => APP_WITH_BAR }
 
@@ -97,7 +107,7 @@ class HotwireNativeTest < ActionDispatch::IntegrationTest
   end
 
   test "the menu the native bar's avatar opens leads to the rewards its badge counts" do
-    Game::AchievementUnlock.record(accounts_players(:player).id, "boosters_100", Time.current, claimed: false)
+    record_achievement!(accounts_players(:player), "boosters_100")
 
     get me_path(locale: :en), headers: { "User-Agent" => APP_WITH_BAR }
 
@@ -170,6 +180,20 @@ class HotwireNativeTest < ActionDispatch::IntegrationTest
     assert_select "[data-controller='bridge--push-permission']", 0
   end
 
+  test "the app asks for notifications on its own until this session has registered the device; a browser never does" do
+    asking = "div[hidden][data-controller='bridge--push-permission'][data-bridge--push-permission-ask-once-value=true][data-bridge--push-permission-url-value='/en/native/push-devices']"
+
+    get home_path(locale: :en), headers: { "User-Agent" => APP }
+    assert_select asking
+
+    get home_path(locale: :en)
+    assert_select "[data-controller='bridge--push-permission']", 0
+
+    post push_devices_path(locale: :en), params: { platform: "google", token: "fcm-token" }, headers: { "User-Agent" => APP }
+    get home_path(locale: :en), headers: { "User-Agent" => APP }
+    assert_select asking, 0
+  end
+
   test "in the app, the sign-in hands over to the system browser instead of offering its buttons" do
     delete session_path
     get sign_in_path(locale: :fr), headers: { "User-Agent" => APP }
@@ -185,8 +209,8 @@ class HotwireNativeTest < ActionDispatch::IntegrationTest
       assert_equal [ ".*" ], rules.first.fetch("patterns"), name
       assert_equal "replace", rules.first.dig("properties", "query_string_presentation"), name
       %w[/fr/feed /en/library /fr/brothers/someone /en/trades].each { assert pulls_to_refresh?(rules, it), "#{name} #{it}" }
-      %w[/fr/booster /en/booster /fr/me/sheets/title /en/feed/types].each { assert_not pulls_to_refresh?(rules, it), "#{name} #{it}" }
-      %w[/fr/me/sheets/title /en/feed/types /fr/cards/portal/seasons/1/holders].each do |sheet_path|
+      %w[/fr/booster /en/booster /fr/me/sheets/title /en/feed/types /en/brothers/someone/services].each { assert_not pulls_to_refresh?(rules, it), "#{name} #{it}" }
+      %w[/fr/me/sheets/title /en/feed/types /fr/cards/portal/seasons/1/holders /fr/brothers/someone/services].each do |sheet_path|
         rule = rules.reverse.find { |candidate| candidate["patterns"].any? { Regexp.new(it).match?(sheet_path) } }
         assert_equal "modal", rule.dig("properties", "context"), "#{name} #{sheet_path}"
       end

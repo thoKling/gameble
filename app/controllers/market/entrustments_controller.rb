@@ -2,8 +2,8 @@ module Market
   class EntrustmentsController < ApplicationController
     include PublicRead
     include CopyGrid
-    include DeckHoldingLoading
     include SetApart
+    include DeckHoldingLoading
 
     SELECTION_SEPARATOR = ",".freeze
     SELECTION_PAIR = /\A(?<ref>[^:,=\s]+:\d+)=(?<copies>\d+)\z/
@@ -49,7 +49,7 @@ module Market
       def answer_quick_entrustment(result)
         return head(:created) if result.success?
 
-        render json: { error: { message: Game::Market::EntrustCards.failure_message(result.failure) } }, status: :unprocessable_content
+        render json: { error: { code: result.failure, message: Game::Market::EntrustCards.failure_message(result.failure) } }, status: :unprocessable_content
       end
 
       def show_entrusted(entrusted)

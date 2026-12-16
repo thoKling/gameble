@@ -4,6 +4,10 @@ require_relative "../support/game_sets"
 require_relative "../support/library_requests"
 require_relative "../support/market"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/catalog/test/support/catalog_sets"
+require_relative "../../app/domains/game/test/support/holdings"
+require_relative "../../app/domains/game/test/support/goals"
+require_relative "../../app/domains/game/test/support/capacity_slots"
 
 # The player's goals in the collection: OBJECTIFS at the head of their own
 # entry, one row per goal in number order, then the free slot or the empty
@@ -16,6 +20,10 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
   include LibraryRequests
   include MarketSettings
   include SteamSignIn
+  include CatalogSets
+  include Holdings
+  include Goals
+  include CapacitySlots
 
   def sign_in_origin = "/fr"
 
@@ -38,7 +46,7 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
     queries
   end
 
-  test "OBJECTIFS leads the entry with the goals in number order, each row one link to its album named by its sentence, then the free slot" do
+  test "OBJECTIFS follows the shortcuts with the goals in number order, each row one link to its album named by its sentence, then the free slot" do
     roguelike
     custom_set = create_custom_set(@player)
     hold(@player, @common)
@@ -50,7 +58,7 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
 
     get library_path(locale: :fr)
 
-    assert_select ".set-entry > section#goals.goals[aria-labelledby=goals-title]:first-child + div.set-entry__shortcuts + turbo-frame#set-entry-in-progress + section.custom-sets"
+    assert_select ".set-entry > div.set-entry__shortcuts:first-child + section#goals.goals[aria-labelledby=goals-title] + turbo-frame#set-entry-in-progress + section.custom-sets"
     assert_select "#goals h2#goals-title", "Objectifs"
     assert_select "#goals .goals__count", "2 / 5"
     assert_select "#goals .goals__panel.panel--brackets"
@@ -100,7 +108,7 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
     add(kind: "studio", key: "valve")
     add(custom_set: create_custom_set(@player, name: "Autre").token)
 
-    assert_equal 5, Game::Goal.where(player_id: @player.id).count
+    assert_equal 5, goal_count(@player)
     assert_equal two, count_queries { get library_path(locale: :en) }
   end
 
@@ -137,7 +145,7 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
     assert_select "#set-album-goal p#goal-slot-price", text: /\AEmplacements gratuits pris\u202F: le suivant coûte\s+750\s*\.\z/
     assert_select "#set-album-goal form", 0
 
-    Game::CapacitySlot.create!(player_id: @player.id, kind: "goal", bought: 5)
+    own_slots(@player, kind: :goal, bought: 5)
     keys.drop(5).each { add(kind: "theme", key: it) }
     get library_set_path(locale: :fr, kind: "theme", key: "roguelike")
     assert_select "#set-album-goal form[action='/fr/library/goals'] button.goal-button", "Marquer comme objectif"
@@ -155,8 +163,8 @@ class LibraryGoalsTest < ActionDispatch::IntegrationTest
 
   test "a custom set's album holds the goal button beside its own, and the Steam library set's holds it too" do
     custom_set = create_custom_set(@player)
-    library = Game::CustomSet.create!(player_id: @player.id, kind: Game::CustomSet::STEAM_LIBRARY)
-    Game::CustomSetGame.create!(custom_set_id: library.id, card_id: catalog_cards(:portal).id)
+    library = create_library_set(@player, card_ids: [], synced_at: nil)
+    add_custom_set_game!(library, catalog_cards(:portal).id)
     sign_in(@player)
 
     get custom_set_path(locale: :fr, token: custom_set.token)

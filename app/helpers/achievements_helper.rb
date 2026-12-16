@@ -23,16 +23,14 @@ module AchievementsHelper
     no_time_to_waste: "stopwatch", night_owl: "moon",
     hostile_takeover: "takeover", competitive_tender: "gavel", capital_gain: "growth", quarterly_targets_met: "ledger",
     insider_trading: "briefcase",
-    goals_10: "ledger", goals_25: "ledger", goals_50: "ledger",
     avatar_changed: "portrait", avatar_rebrand: "portrait", source_audit: "lens", funding_review: "coin",
     code_contribution: "clasp",
     profiles_viewed_1: "lens", profiles_viewed_5: "lens", profiles_viewed_20: "lens",
     profile_visits_10: "showcase", profile_visits_50: "showcase", profile_visits_100: "showcase",
-    discord_member: "friends",
     first_dispute_settled_amicably: "blades", competitive_advantage_observed: "flag", dominant_position: "tower",
     abuse_of_dominant_position: "crown", de_facto_monopoly: "briefcase", valuation_error: "outlier",
     merger_by_absorption: "takeover", settled_at_the_margin: "gavel", client_base_diversification: "fan",
-    certified_versatility: "set"
+    certified_versatility: "set", prospecting_targets_exceeded: "flag"
   }.freeze
 
   def achievement_icon(tile)
@@ -41,7 +39,7 @@ module AchievementsHelper
   end
 
   def achievement_back_reward(tile)
-    back = Game::CardBacks.for_achievement(tile.key)
+    back = Game::CardBackCatalog.for_achievement(tile.key)
     return unless back
 
     image = image_tag(vite_asset_path("images/pixel/#{back.asset}-xs.png"), alt: "", width: 25, height: 38, class: "achievement__back-image")
@@ -49,7 +47,7 @@ module AchievementsHelper
   end
 
   def achievement_avatar_reward(tile)
-    avatar = Game::Avatars.for_achievement(tile.key)
+    avatar = Game::AvatarCatalog.for_achievement(tile.key)
     return unless avatar
 
     image = pixel_icon(avatar.icon, class: "achievement__avatar-image")

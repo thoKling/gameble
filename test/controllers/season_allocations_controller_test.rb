@@ -2,18 +2,30 @@ require "test_helper"
 require_relative "../support/counting_rate_limit"
 require_relative "../support/second_season"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/game/test/support/achievement_records"
+require_relative "../../app/domains/game/test/support/set_tiers"
+require_relative "../../app/domains/game/test/support/cosmetics"
+require_relative "../../app/domains/catalog/test/support/season_records"
+require_relative "../../app/domains/game/test/support/service_grades"
+require_relative "../../app/domains/game/test/support/friendships"
 
 class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
   include CountingRateLimit
   include SecondSeason
   include SteamSignIn
+  include AchievementRecords
+  include SetTiers
+  include Cosmetics
+  include SeasonRecords
+  include ServiceGrades
+  include Friendships
 
   setup do
     @player = accounts_players(:player)
     @season, @set = publish_second_season(@player)
   end
 
-  def seen_season = Game::PlayerState.find_by!(player_id: @player.id).allocation_seen_season
+  def seen_season = player_state_values(@player, :allocation_seen_season)
 
   test "a visitor is sent to sign in and is never redirected to the screen" do
     get season_allocation_path(locale: :en)
@@ -58,7 +70,7 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
     get season_allocation_path(locale: :en)
     assert_select "#allocation-unlocked-heading", 0
 
-    Game::AchievementUnlock.record(@player.id, :first_booster, 1.day.ago)
+    record_achievement!(@player, :first_booster, at: 1.day.ago, claimed: true)
     get season_allocation_path(locale: :fr)
 
     assert_select "#allocation-unlocked-heading", "Débloqué pendant la saison 1"
@@ -66,10 +78,10 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the screen shows the card backs earned in the ended season, each with its picture, name, condition and date, and names no id" do
-    Catalog::Season.find_by!(number: 1).update!(published_at: 10.days.ago)
+    republish_season!(1, published_at: 10.days.ago)
     @season.update!(published_at: 1.hour.ago)
-    Game::CardBackUnlock.record(@player.id, Game::CardBacks.set_key("theme", "horror"), 3.days.ago)
-    Game::CardBackUnlock.record(@player.id, "centurion", 20.days.ago)
+    unlock_card_back!(@player, Game::CardBackCatalog.set_key("theme", "horror"), at: 3.days.ago)
+    unlock_card_back!(@player, "centurion", at: 20.days.ago)
     sign_in(@player)
 
     get season_allocation_path(locale: :en)
@@ -101,7 +113,7 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a player without an earlier card goes straight to the hub" do
-    Game::Holding.where(player_id: @player.id).delete_all
+    delete_holdings!(@player)
     sign_in(@player)
 
     get home_path(locale: :en)
@@ -145,7 +157,7 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
 
   test "a player without a state row is led to the screen, which renders, and continuing creates the row" do
     sign_in(@player)
-    Game::PlayerState.where(player_id: @player.id).delete_all
+    delete_player_state!(@player)
 
     get season_allocation_path(locale: :en)
     assert_response :success
@@ -170,10 +182,10 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "continuing when nothing is pending changes nothing and leads to the hub" do
-    Game::Holding.where(player_id: @player.id).delete_all
+    delete_holdings!(@player)
     sign_in(@player)
 
-    assert_no_difference "Game::SetTier.count" do
+    assert_no_difference -> { set_tier_count } do
       post season_allocation_path(locale: :en)
     end
 
@@ -181,11 +193,11 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the section of the ended season lists its tiers with no season mark or season count on a tier" do
-    ended = Catalog::Season.find_by!(number: 1)
-    old_set = Catalog::Set.find_by(season_id: ended.id) ||
-      Catalog::Set.find(Catalog::Set.insert_all!([ { season_id: ended.id, kind: "theme", key: "old", params: { "theme" => "old" } } ], returning: :id).rows.flatten.sole)
+    ended = Catalog::SeasonFacts.call.find_by!(number: 1)
+    old_set = Catalog::SetFacts.call.find_by(season_id: ended.id) ||
+      Catalog::SetFacts.call.find(insert_set_row!(season_id: ended.id, kind: "theme", key: "old", params: { "theme" => "old" }))
     now = Time.current
-    Game::SetTier.insert_all!([ { player_id: @player.id, set_id: old_set.id, tier: "bronze", held: 1, reached_by: "trade", reached_at: 1.day.ago, created_at: now, updated_at: now } ])
+    insert_reached_tiers!([ { player_id: @player.id, set_id: old_set.id, tier: "bronze", held: 1, reached_by: "trade", reached_at: 1.day.ago, created_at: now, updated_at: now } ])
     sign_in(@player)
 
     get season_allocation_path(locale: :en)
@@ -194,5 +206,57 @@ class SeasonAllocationsControllerTest < ActionDispatch::IntegrationTest
     assert_select "[aria-labelledby=allocation-earned-heading] .allocation-row", 1
     assert_select ".allocation-row [class*='season']", 0
     assert_select ".allocation-row", text: /\bseasons?\b/i, count: 0
+  end
+
+  test "the Executive Committee of the new season closes the screen, each service's holder or a vacant post, in both locales" do
+    holder = accounts_players(:moderator)
+    holder.update!(persona_name: "Max")
+    nameless = accounts_players(:administrator)
+    vacant_seats!(2)
+    hand_seat!("archives", holder, season_number: 2)
+    hand_seat!("exchanges", nameless, season_number: 2)
+    hand_seat!("bourse", accounts_players(:banned), season_number: 2)
+    seat!("strategy", 1, holder)
+    sign_in(@player)
+
+    get season_allocation_path(locale: :fr)
+
+    assert_select "#allocation-committee-heading", "Comité de direction, saison 2"
+    assert_select "section[aria-labelledby=allocation-received-heading] ~ section[aria-labelledby=allocation-committee-heading]"
+    rows = css_select("[aria-labelledby=allocation-committee-heading] .allocation-row").map { it.text.squish }
+    assert_equal [ "Max · Direction des Archives", "Joueur sans nom · Direction de la Bourse", "Joueur sans nom · Direction des échanges",
+      "Poste vacant · Direction de l'Exploration", "Poste vacant · Direction de la Stratégie" ], rows
+
+    get season_allocation_path(locale: :en)
+
+    assert_select "#allocation-committee-heading", "Executive Committee, season 2"
+    assert_select "[aria-labelledby=allocation-committee-heading] .allocation-row", text: "Vacant post · Director of Strategy"
+  end
+
+  test "a holder whose profile the member cannot see reads nameless, a public or befriended one by name, and the seat is never vacant" do
+    private_holder = accounts_players(:moderator)
+    private_holder.update!(persona_name: "Max", visibility: "private")
+    friend = accounts_players(:administrator)
+    friend.update!(persona_name: "Ada", visibility: "friends_only")
+    make_friends(@player, friend)
+    vacant_seats!(2)
+    hand_seat!("archives", private_holder, season_number: 2)
+    hand_seat!("bourse", friend, season_number: 2)
+    sign_in(@player)
+
+    get season_allocation_path(locale: :fr)
+
+    rows = css_select("[aria-labelledby=allocation-committee-heading] .allocation-row").map { it.text.squish }
+    assert_equal [ "Joueur sans nom · Direction des Archives", "Ada · Direction de la Bourse" ], rows.first(2)
+    assert_no_match(/Max/, response.body)
+  end
+
+  test "the Executive Committee section is omitted while the new season has no seats" do
+    seat!("archives", 1, @player)
+    sign_in(@player)
+
+    get season_allocation_path(locale: :fr)
+
+    assert_select "#allocation-committee-heading", 0
   end
 end

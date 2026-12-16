@@ -16,16 +16,16 @@ module Game
       scopes << FeedEntry.where(kind: "sale", order_id: order_ids) if order_ids.any?
       return [] if scopes.empty?
 
-      FeedEntries.priced(visible_items(scopes.reduce(:or).where(notable: true).newest_first.to_a))
+      FeedEntries.supported(FeedEntries.priced(visible_items(scopes.reduce(:or).where(notable: true).newest_first.to_a)))
     end
 
     def self.visible_items(entries)
-      players = Accounts::Player.where(id: entries.flat_map { [ it.player_id, it.partner_id ] }.compact.uniq).index_by(&:id)
+      players = Accounts::PlayerDirectory.call.where(id: entries.flat_map { [ it.player_id, it.partner_id ] }.compact.uniq).index_by(&:id)
       entries.filter_map do |entry|
         player = players[entry.player_id]
         partner = players[entry.partner_id]
-        next unless entry.kind == "sale" ? Visibility.sale_listed?(player) : Visibility.visible?(nil, player)
-        next if entry.partner_id && !Visibility.visible?(nil, partner)
+        next unless entry.kind == "sale" ? ProfileAccess.sale_listed?(player) : ProfileAccess.visible?(nil, player)
+        next if entry.partner_id && !ProfileAccess.visible?(nil, partner)
 
         FeedEntries::Entry.new(entry:, player:, partner:, filler: false)
       end

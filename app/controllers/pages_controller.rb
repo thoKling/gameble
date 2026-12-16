@@ -1,6 +1,7 @@
 class PagesController < ApplicationController
   include SeasonAllocationGate
   include MarkdownNegotiation
+  include ListPages
 
   negotiates_markdown only: %i[home legal how_it_works credits]
   before_action :lead_to_season_allocation, only: :home
@@ -18,15 +19,16 @@ class PagesController < ApplicationController
     @goal_reward = Game::GoalRewardStatus.call(current_player)
     @achievements = Game::AchievementBoard.summary(current_player)
     load_showcase if @season
-    @welcome = current_player.welcome_pending
-    Accounts::CloseWelcomeJob.perform_later(current_player.id) if @welcome
-    load_release_note unless @welcome
+    load_one_time_panels
     @collection = collection if @season
     @goals = Game::GoalNeeds.call(current_player)
     @live_strip = LiveStream.strip_items
     @fortune_panel = Game::FortunePanel.call(current_player)
     @grand_inventory = Game::GrandInventory.new(seasons: :all)
+    @brotherhood_members = Game::BrotherhoodWeek.call.dig(:figures, :active_members)
+    @post = Game::OrgChart.post(current_player)
     @market_pulse = Game::Market::MarketPulse.call(locale: I18n.locale, limit: 3) if helpers.shell_balance
+    load_daily_pixel
   end
 
   def legal
@@ -43,10 +45,21 @@ class PagesController < ApplicationController
 
   def credits
     authorize :page, :show?
-    render_markdown if markdown_requested?
+    donors = Accounts::CreditDonors.names
+    if markdown_requested?
+      @donors = donors
+      render_markdown
+    else
+      @donors_pagy, @donors = list_page(donors)
+    end
   end
 
   private
+    def load_daily_pixel
+      @daily_pixel_frame = Game::DailyPixel::Current.call
+      @daily_pixel_game = @daily_pixel_frame && Game::DailyPixel::Progress.call(player: current_player, puzzle_token: @daily_pixel_frame.token, locale: I18n.locale)
+    end
+
     def public_read?
       return false unless request.get? || request.head?
 
@@ -76,7 +89,7 @@ class PagesController < ApplicationController
       authorize :landing, :show?
       send_markdown(LandingMarkdown.new(
         samples: Catalog::LandingSampleCards.call(locale: I18n.locale),
-        odds: helpers.odds_rows(Game::DrawOdds::REGULAR),
+        odds: helpers.odds_rows(Game::PackRules.call.regular_odds),
         roadmap: Catalog::LandingRoadmap.call(locale: I18n.locale),
         season_facts: readable { Game::LandingSeasonFacts.call(locale: I18n.locale) },
         links: landing_markdown_links
@@ -100,10 +113,9 @@ class PagesController < ApplicationController
       nil
     end
 
-    # Shown once: seen as soon as the hub shows it, in a dialog or, in the app, by opening its sheet.
-    def load_release_note
-      @release_note = Accounts::ReleaseNotes.unseen_by(current_player, running: running_release)
-      Accounts::SeeReleaseNoteJob.perform_later(current_player.id, @release_note.id) if @release_note
+    def load_one_time_panels
+      @welcome = current_player.welcome_pending
+      @release_note = Accounts::ReleaseNotes.unseen_by(current_player, running: running_release) unless @welcome
     end
 
     def load_showcase

@@ -101,6 +101,19 @@ class BellHelperTest < ActionView::TestCase
     I18n.with_locale(:fr) { assert_includes text_of(bell_order_line(order_notice(kind: :listed_above_order)).sentence), "Portal est en vente à" }
   end
 
+  test "an order turned into a bid leads to its Annonce, leading or outbid, in both languages" do
+    leads = bell_order_line(order_notice(kind: :order_leads))
+    beaten = bell_order_line(order_notice(kind: :order_beaten))
+
+    assert_equal [ market_listing_path(token: "lst") ] * 2, [ leads.href, beaten.href ]
+    assert_includes text_of(leads.sentence), "Your order on Portal became a bid: it leads the auction up to"
+    assert_includes text_of(beaten.sentence), "Your order on Portal became a bid and was outbid."
+    I18n.with_locale(:fr) do
+      assert_includes text_of(bell_order_line(order_notice(kind: :order_leads)).sentence), "Votre ordre sur Portal est devenu une enchère"
+      assert_includes text_of(bell_order_line(order_notice(kind: :order_beaten)).sentence), "a été dépassé"
+    end
+  end
+
   def grouped(count:, seen: false) = Game::Market::GroupedWanted::Grouped.new(count:, card: "Portal", newest_at: Time.utc(2026, 11, 10, 12), seen:)
 
   test "the grouped wanted line counts the cards on sale, opens the wanted market and carries its seen state" do
@@ -137,7 +150,7 @@ class BellHelperTest < ActionView::TestCase
 
   test "the market slot shows the listing lines, then the order lines, then the grouped wanted line, before the daily capsule" do
     items = Game::BellItems::Result.new(trades: [], updates: [], invitations: [], reactions: [], market: [ market_notice ],
-      orders: [ order_notice(kind: :order_expired) ], wanted: grouped(count: 2), daily: nil, duels: [],
+      orders: [ order_notice(kind: :order_expired) ], wanted: grouped(count: 2), promotions: [], seat_losses: [], daily: nil, duels: [],
       goal: Game::BellItems::GoalLine.new(week_start: Date.new(2026, 11, 9), reward_ready: false, target: 10, reached: false))
 
     assert_equal [ "market", "order", "wanted", "mission" ], bell_lines(items).map { it.key.split(":").first }
@@ -146,7 +159,7 @@ class BellHelperTest < ActionView::TestCase
   TOKEN = "a" * 24
 
   def duel_line(kind:, outcome: nil, score: 0, other_score: 0)
-    Game::BellItems::DuelLine.new(token: TOKEN, opponent: accounts_players(:moderator), kind:, outcome:, score:, other_score:, ended_at: nil)
+    Game::BellItems::DuelLine.new(token: TOKEN, opponent: accounts_players(:moderator), kind:, outcome:, score:, other_score:, ended_at: nil, noticed_at: nil)
   end
 
   test "a duel in progress is a lasting resume line to the duel, in both languages" do
@@ -158,6 +171,14 @@ class BellHelperTest < ActionView::TestCase
     I18n.with_locale(:fr) do
       assert_equal [ "Votre duel contre Hugo attend votre retour.", "Reprendre" ], [ bell_duel_line(duel_line(kind: :resume)).sentence, bell_duel_line(duel_line(kind: :resume)).action ]
     end
+  end
+
+  test "a finished shooting duel names the outcome and no score, in both languages" do
+    accounts_players(:moderator).update_columns(persona_name: "Hugo")
+    line = duel_line(kind: :finished, outcome: :win, score: nil, other_score: nil)
+
+    assert_equal "Duel against Hugo finished: victory.", bell_duel_line(line).sentence
+    I18n.with_locale(:fr) { assert_equal "Duel contre Hugo terminé\u202f: victoire.", bell_duel_line(line).sentence }
   end
 
   test "a finished duel is a result line with the player's score first, in both languages" do

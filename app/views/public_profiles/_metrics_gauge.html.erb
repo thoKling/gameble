@@ -1,0 +1,6 @@
+<%# locals: (label:, value:, target:) %>
+<svg class="own-metrics__gauge" viewBox="0 0 <%= OwnMetricsHelper::GAUGE_WIDTH %> 4" preserveAspectRatio="none" role="meter" focusable="false" aria-label="<%= label %>" aria-valuemin="0"
+     aria-valuemax="<%= [ value, target ].max %>" aria-valuenow="<%= value %>" aria-valuetext="<%= metrics_gauge_text(value, target) %>">
+  <rect class="own-metrics__gauge-track" width="<%= OwnMetricsHelper::GAUGE_WIDTH %>" height="4"/>
+  <rect class="own-metrics__gauge-fill" width="<%= metrics_fill(value, target) %>" height="4"/>
+</svg>

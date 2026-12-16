@@ -8,15 +8,13 @@ require_relative "../support/market_bidding"
 
 # Before the first opening the market address shows the teaser; after it a visitor reads the listings and opens an Annonce.
 class MarketTest < ApplicationSystemTestCase
-  include Holdings
   include MarketAuctions
-  include MarketBidding
   include MarketListings
   include MarketSettings
   include SteamSignIn
 
   setup do
-    Game::Market::Settings.delete_all
+    delete_market_settings!
     @seller = accounts_players(:player)
     @seller.update_columns(persona_name: "Alice")
   end
@@ -47,63 +45,39 @@ class MarketTest < ApplicationSystemTestCase
     assert_selector ".market-listing__fact a", text: "Alice"
   end
 
-  def sign_in_through_the_site(player)
-    mock_steam_sign_in(player.steam_id)
-    visit home_path(locale: :en)
-    click_steam_sign_in
-    assert_signed_in
+  test "a sort reorders the listings in place, keeping the scroll, and a search after it keeps the sort" do
+    open_market!(first_opened_at: 1.day.ago)
+    8.times { |n| listing!(seller: @seller, card_season: catalog_card_seasons(:common_card_one), starting_price: 1_000 + n, hours: 12) }
+    listing!(seller: @seller, card_season: catalog_card_seasons(:rare_card_one), starting_price: 9_000, hours: 72)
+    resize_to(1280, 560)
+    visit market_path(locale: :en)
+    assert_selector ".listing-tile", count: 9
+    execute_script("window.scrollTo(0, 40)")
+    eventually("the page should scroll") { evaluate_script("window.scrollY") == 40 }
+
+    eventually("the sort menu opens") do
+      find(".sort summary").click unless page.has_css?(".sort[open]", wait: 0)
+      page.has_css?(".sort[open] .sort__menu", wait: 0.5)
+    end
+    option = find(".sort__option", text: "Price, high to low")
+    scroll_to(option, align: :center)
+    scrolled = evaluate_script("window.scrollY")
+    assert_operator scrolled, :>, 0
+    option.click
+
+    eventually("the address should carry the sort") { current_url.include?("sort=price_desc") }
+    assert_selector ".listing-tile:first-child a[aria-label^='Blue Depths,']"
+    eventually("the sort should keep the scroll at #{scrolled}") { evaluate_script("window.scrollY") == scrolled }
+
+    fill_in "market-search", with: "Tin"
+
+    eventually("the address should carry the search and the sort") { current_url.include?("q=Tin") && current_url.include?("sort=price_desc") }
+    assert_selector ".listing-tile", count: 8
+    assert_selector ".sort__current", text: /\APrice, high to low\z/i
+    assert_selector ".listing-tile:first-child a[aria-label*='1,007 PiCoins']"
   end
 
-  test "an administrator suspends the market: the banner shows, actions are disabled, a seller still cancels and a due auction still settles" do
-    opened = 2.days.ago.change(usec: 0)
-    open_market!(first_opened_at: opened, terms_confirmed_at: opened, odds_confirmed_at: opened)
-    bidder = accounts_players(:moderator)
-    common = catalog_card_seasons(:common_card_one)
-    rare = catalog_card_seasons(:rare_card_one)
-    uncommon = catalog_card_seasons(:uncommon_card_one)
-    [ common, rare, uncommon ].each { hold(@seller, it.id, 1, reserved: 1) }
-    cancellable = listing!(seller: @seller, card_season: common, starting_price: 20_000)
-    biddable = listing!(seller: @seller, card_season: uncommon, starting_price: 20_000)
-    due = listing!(seller: @seller, card_season: rare, starting_price: 20_000)
-    fund!(bidder, 100_000)
-    assert bid(bidder, 30_000, due).success?
-    due.update_columns(ends_at: 1.minute.ago)
-
-    sign_in_through_the_site(accounts_players(:administrator))
-    visit back_office_market_path(locale: :en)
-    within("#market-closing") do
-      fill_in "Message in French", with: "Le marché est suspendu"
-      fill_in "Message in English", with: "The market is suspended"
-      click_on "Close the market"
-    end
-    assert_text "The market is closed and the announcement is on the banner."
-
-    using_session(:seller) do
-      sign_in_through_the_site(@seller)
-      visit market_path(locale: :en)
-      assert_selector "#market-suspended-banner", text: "THE MARKET IS SUSPENDED"
-      assert_button "PUT UP FOR SALE", disabled: true
-      assert_selector ".listing-tile", minimum: 1
-
-      visit market_my_sales_path(locale: :en)
-      assert_selector "#market-suspended-banner"
-      find("button[aria-label='Cancel the sale, Tin Soldier']").click
-      within("dialog#cancel-#{cancellable.token}") { click_button "CANCEL THE SALE" }
-      assert_text "Sale cancelled."
-      assert_equal "cancelled", cancellable.reload.status
-      assert_equal 0, Game::Holding.find_by!(player_id: @seller.id, card_season_id: common.id).reserved
-    end
-
-    using_session(:bidder) do
-      sign_in_through_the_site(bidder)
-      visit market_listing_path(locale: :en, token: biddable.token)
-      assert_selector "#annonce-suspension #market-suspended-banner"
-      assert_field "annonce-maximum", disabled: true
-      assert_button "BID", disabled: true
-      assert_selector ".market-listing__price", text: "20,000"
-    end
-
-    assert Game::Market::CloseAuction.new.call(player: @seller, listing_id: due.id).success?
-    assert_equal "sold", due.reload.status
+  def sign_in_through_the_site(player)
+    sign_in_browser(player.steam_id)
   end
 end

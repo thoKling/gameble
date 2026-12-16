@@ -2,7 +2,6 @@ package net.gameble.app
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -37,13 +36,7 @@ abstract class GamebleActivity : HotwireActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         drawBehindDarkSystemBars()
-        keepPortraitOnPhones()
         super.onCreate(savedInstanceState)
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        keepPortraitOnPhones()
     }
 
     abstract fun openDestination(path: String)
@@ -80,6 +73,14 @@ abstract class GamebleActivity : HotwireActivity() {
     override fun onRestart() {
         super.onRestart()
         announceScreenShown()
+    }
+
+    // A closing sheet, or pops and pushes run in one fragment transaction, restart no screen; the stack itself decides the left side.
+    override fun onNavigatorReady(navigator: Navigator) {
+        super.onNavigatorReady(navigator)
+        navigator.host.navController.addOnDestinationChangedListener { _, _, _ ->
+            window.decorView.post { if (navigator === delegate.currentNavigator) showLeftSide(navigator) }
+        }
     }
 
     fun screenOnView(
@@ -199,11 +200,19 @@ abstract class GamebleActivity : HotwireActivity() {
         finish()
     }
 
-    fun requestPush(grant: (String?) -> Unit) {
+    fun requestPush(onlyFirstTime: Boolean, grant: (String?) -> Unit) {
         pendingGrant = grant
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else fetchPushToken()
+        val pushPreferences = getSharedPreferences(PUSH_PREFERENCES, MODE_PRIVATE)
+        when {
+            !needsPermission -> fetchPushToken()
+            onlyFirstTime && pushPreferences.getBoolean(PERMISSION_ASKED, false) -> finishGrant(null)
+            else -> {
+                pushPreferences.edit().putBoolean(PERMISSION_ASKED, true).apply()
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     private fun fetchPushToken() {
@@ -220,7 +229,7 @@ abstract class GamebleActivity : HotwireActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.screens)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, if (tabsShown) 0 else bars.bottom)
-            topBar?.applyStatusInset(bars.top)
+            topBar?.clearSystemBars(bars)
             pullBeam?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = bars.top + resources.getDimensionPixelSize(R.dimen.top_bar_height)
             }
@@ -235,5 +244,7 @@ abstract class GamebleActivity : HotwireActivity() {
     private companion object {
         const val SCREEN_SHOWN = "window.dispatchEvent(new CustomEvent('gameble:screen-shown'))"
         const val CAPSULES_PATH = "/booster"
+        const val PUSH_PREFERENCES = "push"
+        const val PERMISSION_ASKED = "permission_asked"
     }
 }

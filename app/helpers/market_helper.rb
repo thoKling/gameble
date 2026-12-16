@@ -1,11 +1,28 @@
 module MarketHelper
   SOON_SECONDS = 3600
+  DAY_SECONDS = 86_400
+  FILTER_ROW = { rarity: %i[rarity], price: %i[price], more: %i[sets genre season mine] }.freeze
+
+  def market_filter_pastilles(toggles:, sets_offered:, genres:, seasons:)
+    offered = { rarity: true, price: true, more: toggles || sets_offered || genres.any? || seasons.any? }
+    FILTER_ROW.keys.select { offered.fetch(it) }
+  end
+
+  def market_filter_counts(filters)
+    { rarity: filters.rarities.size, price: [ filters.min_price, filters.max_price ].compact.size, sets: filters.sets.size,
+      genre: filters.genres.size, season: filters.seasons.size,
+      mine: [ filters.wanted_only?, filters.hides_mine? ].count(true) }
+  end
+
+  def market_filter_row_count(counts, pastille) = FILTER_ROW.fetch(pastille).sum { counts.fetch(it) }
 
   def listing_seconds_left(ends_at) = [ (ends_at - Time.current).floor, 0 ].max
 
   def listing_time_left(seconds)
     if seconds.zero?
       t("markets.time_left.ended")
+    elsif seconds >= DAY_SECONDS
+      t("markets.time_left.days", days: seconds / DAY_SECONDS, hours: seconds % DAY_SECONDS / SOON_SECONDS)
     elsif seconds >= SOON_SECONDS
       t("markets.time_left.hours", hours: seconds / SOON_SECONDS, minutes: format("%02d", seconds % SOON_SECONDS / 60))
     elsif seconds >= 60
@@ -66,14 +83,13 @@ module MarketHelper
 
   def market_filtered_path(filters, **extra) = market_path(**filters.to_params, **extra.compact)
 
-  def market_found_note(listings, archives)
-    parts = [ t("markets.screen.found_listings", count: listings, number: number_with_delimiter(listings)) ]
-    parts << t("markets.screen.found_archives", count: archives, number: number_with_delimiter(archives)) if archives.positive?
-    parts.join(" · ")
+  def market_found_note(listings)
+    t("markets.screen.found_listings", count: listings, number: number_with_delimiter(listings))
   end
 
   def clock_data(seconds)
     { controller: "listing-clock", listing_clock_seconds_value: seconds,
+      listing_clock_days_template_value: t("markets.time_left.days", days: "%{days}", hours: "%{hours}"),
       listing_clock_hours_template_value: t("markets.time_left.hours", hours: "%{hours}", minutes: "%{minutes}"),
       listing_clock_minutes_template_value: t("markets.time_left.minutes", minutes: "%{minutes}"),
       listing_clock_under_template_value: t("markets.time_left.under"),

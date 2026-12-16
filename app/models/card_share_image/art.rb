@@ -4,6 +4,7 @@ require "vips"
 module CardShareImage
   class Art
     class Unusable < StandardError; end
+    class Unreachable < Unusable; end
 
     WIDTH = CardComponent::PALETTE.fetch(:width)
     HEIGHT = CardComponent::PALETTE.fetch(:height)
@@ -24,7 +25,7 @@ module CardShareImage
 
     def self.steam_image?(url)
       uri = URI.parse(url.to_s)
-      Steam::Cdn::IMAGE_SOURCES.any? do |source|
+      Steam::ImageSources.call.any? do |source|
         scheme, host = source.split("://", 2)
         uri.scheme == scheme && uri.host.present? && host_matches?(uri.host, host)
       end
@@ -41,9 +42,15 @@ module CardShareImage
       @url = url
     end
 
+    def cover
+      image = opaque(decoded)
+      refuse("is Steam's grey placeholder") if flat_grey?(image.thumbnail_image(WIDTH, height: HEIGHT, size: :force).copy_memory)
+
+      image
+    end
+
     def pixels
-      image = decode(download)
-      refuse("is smaller than #{MIN_WIDTH} × #{MIN_HEIGHT}") if image.width < MIN_WIDTH || image.height < MIN_HEIGHT
+      image = decoded
       art = cropped(opaque(image)).thumbnail_image(WIDTH, height: HEIGHT, size: :force).copy_memory
       refuse("is Steam's grey placeholder") if flat_grey?(art)
 
@@ -53,20 +60,31 @@ module CardShareImage
     private
       attr_reader :url
 
+      def decoded
+        image = decode(download)
+        refuse("is smaller than #{MIN_WIDTH} × #{MIN_HEIGHT}") if image.width < MIN_WIDTH || image.height < MIN_HEIGHT
+        image
+      end
+
       def refuse(reason)
         raise Unusable, "the art at #{url} #{reason}"
+      end
+
+      def unreachable(reason)
+        raise Unreachable, "the art at #{url} #{reason}"
       end
 
       def download
         refuse("is not on Steam's image hosts") unless self.class.steam_image?(url)
 
         response = connection.get(url)
+        unreachable("answered #{response.status}") if response.status >= 500 || [ 408, 429 ].include?(response.status)
         refuse("answered #{response.status}") unless response.status == 200
         body = response.body.to_s
         refuse("is over #{MAX_BYTES} bytes") if body.bytesize > MAX_BYTES
         body
       rescue Faraday::Error => error
-        refuse("could not be fetched: #{error.class}")
+        unreachable("could not be fetched: #{error.class}")
       end
 
       def connection

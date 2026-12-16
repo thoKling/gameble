@@ -1,15 +1,11 @@
-<%# locals: (editor:, entry:, entry_counter:) %>
-<% in_deck = editor.in_deck?(entry) %>
+<%# locals: (entry:, entry_counter: 0, first: false) %>
 <li class="deck-entry">
-  <%= tag.button type: "button", class: "deck-entry__toggle", tabindex: entry_counter.zero? ? 0 : -1,
-        aria: { pressed: in_deck.to_s, disabled: (true unless entry.available?),
-                label: [ deck_entry_label(entry), (t("decks.editor.strings.in_deck_suffix") if in_deck) ].join },
-        data: { deck_collection_target: "entry", deck_editor_target: "entry", action: "deck-collection#choose", **deck_entry_data(editor, entry) } do %>
-    <%= render "decks/card", entry: %>
-    <% if entry.availability == :reserved %>
-      <span class="deck-entry__reserved"><%= t("trades.side.reserved", count: 1) %></span>
-    <% elsif entry.available? %>
-      <span class="deck-entry__action" data-deck-collection-target="action"><%= in_deck ? t("decks.editor.strings.in_deck") : t("decks.editor.strings.add") %></span>
-    <% end %>
+  <%= tag.button type: "button", class: "deck-entry__button", tabindex: (first && entry_counter.zero? ? 0 : -1),
+        aria: { pressed: "false", label: t("decks.editor.strings.entry", card: entry.title, season: SeasonMarkComponent.label(entry.season_number), cost: entry.cost) },
+        data: { deck_editor_target: "entry", ref: entry.ref, season: SeasonMarkComponent.label(entry.season_number), game: entry.game, cost: entry.cost, title: entry.title,
+                attack: entry.attack, defence: entry.defence, rarity: entry.rarity,
+                action: "click->deck-editor#pick keydown->deck-editor#entryKey focusin->deck-editor#focusEntry" } do %>
+    <%= render "decks/face", entry: %>
   <% end %>
+  <span class="deck-entry__stamp" aria-hidden="true"></span>
 </li>

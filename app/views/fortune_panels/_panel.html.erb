@@ -2,7 +2,7 @@
 <section class="fortune-panel" aria-labelledby="fortune-panel-title">
   <%= render PanelComponent.new(class: "fortune-panel__frame hub-linked") do %>
     <h2 id="fortune-panel-title" class="hub-section-title">
-      <%= link_to fortune_register_path, class: "hub-linked__link" do %><%= t(".title") %><% end %>
+      <%= link_to fortune_register_path, class: "hub-linked__link" do %><%= t(".title") %><%= chevron_icon(class: "hub-linked__arrow") %><% end %>
     </h2>
     <% if panel.standing.opened? %>
       <p class="fortune-panel__headline">
@@ -20,7 +20,7 @@
             <span class="fortune-panel__rank"><%= row.rank %></span>
             <span class="fortune-panel__who">
               <% if row.privileged %>
-                <span class="fortune-panel__privileged" title="<%= t("fortunes.privileged_title") %>"><span class="visually-hidden"><%= t("fortunes.privileged_title") %></span></span>
+                <span class="fortune-panel__privileged" tabindex="0" role="note" aria-label="<%= t("fortunes.privileged_title") %>" data-tip="<%= t("fortunes.privileged_title") %>"></span>
               <% end %>
               <span class="fortune-panel__name"><%= row.shown ? public_profile_title(row.player) : t("fortune_registers.show.hidden_player") %></span>
             </span>

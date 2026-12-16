@@ -42,11 +42,12 @@ Rails.application.routes.draw do
     post "market/entrust" => "market/entrustments#create", as: :market_entrustments
     # The entrusting screen's second step: what to do with each wanted copy set apart, the copies named in the address.
     get "market/entrust/wanted" => "market/wanted_choices#new", as: :new_market_wanted_choice
+    get "market/entrust/wanted/preview" => "market/wanted_choices#preview", as: :market_wanted_choices_preview, defaults: { format: :json }
     post "market/entrust/wanted" => "market/wanted_choices#create", as: :market_wanted_choices
     get "market/sell" => "market/sales#new", as: :new_market_sale
+    get "market/sell/preview" => "market/sales#preview", as: :market_sale_preview, defaults: { format: :json }
     get "market/sell/cards/:slug" => "market/sales#new", as: :new_market_card_sale
     post "market/sell" => "market/sales#create", as: :market_sales
-    post "market/sell/order" => "market/sales#sell", as: :market_order_sale
     # One listing, read by its token.
     get "market/listings/:token" => "market/listings#show", as: :market_listing
     post "market/listings/:token/bids" => "market/bids#create", as: :market_listing_bids
@@ -59,6 +60,9 @@ Rails.application.routes.draw do
     get "market/order/cards/:slug" => "market/orders#new", as: :new_market_card_order
     post "market/order/cards/:slug" => "market/orders#create", as: :market_card_orders
     get "market/my-orders" => "market/my_orders#show", as: :market_my_orders
+    # The player's copies other players want.
+    get "market/buyers" => "market/buyers#show", as: :market_buyers
+    patch "market/orders/:token" => "market/orders#update", as: :market_order
     post "market/orders/:token/cancellation" => "market/order_cancellations#create", as: :market_order_cancellation
     # The Brotherhood's shop, selling the Archives' copies at a fixed price, and the purchase of one edition.
     get "market/shop" => "market/shops#show", as: :market_shop
@@ -68,6 +72,12 @@ Rails.application.routes.draw do
     get "market/exchange" => "market/exchanges#show", as: :market_exchange
     # One published chart, cached by version, embedded by the exchange page.
     get "charts/:kind/:version" => "chart_fragments#show", as: :chart_fragment, constraints: { kind: /reactor|rarity_prices|edition_sales/, version: /[\w-]+/ }
+    # The daily puzzle: the page holds the current step's image by token and nothing that names the game.
+    get "daily-pixel" => "daily_pixels#show", as: :daily_pixel
+    get "daily-pixel/panel" => "daily_pixel_panels#show", as: :daily_pixel_panel
+    get "daily-pixel/search" => "daily_pixel_searches#show", as: :daily_pixel_search
+    post "daily-pixel/answers" => "daily_pixel_answers#create", as: :daily_pixel_answers
+    post "daily-pixel/capsule" => "daily_pixel_capsules#create", as: :daily_pixel_capsule
     # The visitor's motion switch, written into the motion cookie.
     post "motion" => "motions#create", as: :motion
 
@@ -96,6 +106,7 @@ Rails.application.routes.draw do
     get "library/sets" => "library#sets", as: :library_sets
     # The Brotherhood's collection, open without an account; seasons=current narrows it to the published season.
     get "inventory" => "grand_inventories#show", as: :grand_inventory
+    get "inventory/sets" => "grand_inventories#sets", as: :grand_inventory_sets
     # The sets a player gathers themselves, by token; the editor's games
     # arrive page by page in a frame, searched and filtered.
     get "library/custom-sets/games" => "custom_sets#games", as: :custom_set_games
@@ -105,30 +116,30 @@ Rails.application.routes.draw do
     get "duels" => "duels#show", as: :duels
     # What a player writes about a feature staff asked them to test.
     resource :feedback, only: %i[new create]
-    # Takes an edition out of every deck of the player, from the trade, sale and entrust screens.
-    post "duels/decks/removals" => "deck_removals#create", as: :deck_removals
-    # A player's decks, by token: a new deck's editor writes nothing until its first change; each change saves at once.
-    resources :decks, path: "duels/decks", only: %i[new create show update destroy], param: :token,
+    # A player's decks, by token: the editor keeps its changes until Save sends the name and the eight places at once;
+    # the player's cards arrive in it page by page.
+    get "duels/decks/collection" => "deck_collections#show", as: :deck_collection
+    resources :decks, path: "duels/decks", only: %i[index new create show update destroy], param: :token,
       constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/decks/:token/cards" => "deck_cards#create", as: :deck_cards, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    delete "duels/decks/:token/cards" => "deck_cards#destroy", constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    # A challenge to a friend, and a duel by its token: its screen, the acceptance and each call and answer.
-    post "duels/challenges" => "duel_moves#challenge", as: :duel_challenges
-    post "duels/practice" => "duel_moves#practice", as: :duel_practice
+    # A practice duel against the bot, then a duel by its token: its board and each turn's placement.
+    post "duels/practice" => "duel_practices#create", as: :duel_practice
+    post "duels/practice/:token/leave" => "duel_practices#leave", as: :leave_duel_practice, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
     get "duels/:token" => "duels#play", as: :duel, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/acceptance" => "duel_moves#accept", as: :duel_acceptance, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/refusal" => "duel_moves#decline", as: :duel_refusal, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/cancellation" => "duel_moves#cancel", as: :duel_cancellation, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/forfeit" => "duel_moves#forfeit", as: :duel_forfeit, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/calls" => "duel_moves#announce", as: :duel_calls, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
-    post "duels/:token/answers" => "duel_moves#answer", as: :duel_answers, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/:token/placements" => "duel_placements#create", as: :duel_placements, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/:token/seen" => "duel_seens#create", as: :duel_seen, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/challenges" => "duel_challenges#create", as: :duel_challenges
+    # A sent challenge as its waiting sheet shows it, reloaded as the friend answers.
+    get "duels/:token/challenge" => "duel_challenges#show", as: :duel_challenge, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/:token/accept" => "duel_challenges#accept", as: :accept_duel_challenge, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/:token/refuse" => "duel_challenges#decline", as: :refuse_duel_challenge, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    post "duels/:token/cancel" => "duel_challenges#cancel", as: :cancel_duel_challenge, constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
     # A player's goals, each named by its set: a kind and key, or a custom
     # set's token, never a position.
     post "library/goals" => "goals#create", as: :library_goals
     delete "library/goals" => "goals#destroy"
-    # The next goal, custom set or deck slot, by its number: the purchase confirmation, then the purchase.
-    get "slots/:capacity/:slot" => "slot_purchases#new", as: :new_slot_purchase, constraints: { capacity: /goals|custom-sets|decks/, slot: /\d+/ }
-    post "slots/:capacity/:slot" => "slot_purchases#create", as: :slot_purchase, constraints: { capacity: /goals|custom-sets|decks/, slot: /\d+/ }
+    # The next goal, custom set, deck or sale slot, by its number: the purchase confirmation, then the purchase.
+    get "slots/:capacity/:slot" => "slot_purchases#new", as: :new_slot_purchase, constraints: { capacity: /goals|custom-sets|decks|sales/, slot: /\d+/ }
+    post "slots/:capacity/:slot" => "slot_purchases#create", as: :slot_purchase, constraints: { capacity: /goals|custom-sets|decks|sales/, slot: /\d+/ }
     # One set's album, by kind and key, never by id.
     get "library/:kind/:key" => "library#set", as: :library_set, constraints: { kind: Catalog::SetKind::PATTERN }
     get "inventory/:kind/:key" => "brotherhood_sets#show", as: :brotherhood_set, constraints: { kind: Catalog::SetKind::PATTERN }
@@ -151,6 +162,8 @@ Rails.application.routes.draw do
     post "brothers/:token/visit" => "profile_visits#create", as: :profile_visit,
       constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
     get "brothers/:token/summary" => "public_profiles#summary", as: :brother_summary,
+      constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+    get "brothers/:token/services" => "service_stars#show", as: :brother_services,
       constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
     get "brothers/:token/library" => "public_profiles#collection", as: :brother_collection,
       constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
@@ -187,6 +200,8 @@ Rails.application.routes.draw do
     resource :daily_bonus, path: "daily-bonus", only: :create
     post "goal-rewards/:week" => "goal_rewards#create", as: :goal_reward, constraints: { week: /\d{4}-\d{2}-\d{2}/ }
     resource :welcome, only: :destroy
+    # The hub says its welcome panel is on screen, which closes the welcome for good.
+    post "welcome/seen" => "welcomes#seen", as: :welcome_seen
     # Closing the red announcement banner: remembered for the player, or in a cookie for a visitor.
     post "announcements/:token/dismissal" => "announcement_dismissals#create", as: :announcement_dismissal,
       constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
@@ -201,13 +216,14 @@ Rails.application.routes.draw do
     get "personalization", to: redirect("/%{locale}/me", status: 301), as: :personalization
     patch "personalization/title" => "profile_titles#update", as: :personalization_title
     patch "personalization/avatar" => "profile_avatars#update", as: :personalization_avatar
+    patch "personalization/avatar-animation" => "avatar_animations#update", as: :personalization_avatar_animation
+    patch "personalization/name" => "profile_names#update", as: :personalization_name
     patch "personalization/back" => "card_backs#update", as: :personalization_back
+    patch "personalization/theme" => "menu_themes#update", as: :personalization_theme
     # The profile visibility row of the settings.
     patch "settings/visibility" => "settings#visibility", as: :settings_visibility
     # The rarity aura row of the settings.
     patch "settings/rarity-aura" => "settings#rarity_aura", as: :settings_rarity_aura
-    # The name row of the settings, for a player whose name does not come from Steam.
-    patch "settings/name" => "settings#name", as: :settings_name
     # The Steam library sync row of the settings, for a player with a Steam identity.
     patch "settings/steam-library" => "settings#steam_library", as: :settings_steam_library
     post "settings/steam-library/sync" => "settings#sync_steam_library", as: :settings_steam_library_sync
@@ -259,6 +275,10 @@ Rails.application.routes.draw do
         post :accept
         post :decline
         post :cancel
+        post :duel
+        post "duel/accept", action: :accept_duel, as: :accept_duel
+        post "duel/refuse", action: :refuse_duel, as: :refuse_duel
+        post "duel/withdraw", action: :withdraw_duel, as: :withdraw_duel
       end
     end
     post "trades/:token/seen" => "trade_seens#create", as: :trade_seen,
@@ -271,7 +291,7 @@ Rails.application.routes.draw do
     # The notes of the running release on their own, which the app opens as a native sheet over the hub.
     get "me/sheets/release-note" => "release_note_sheets#show", as: :release_note_sheet
     # One of the profile's choice sheets on its own, which the app opens as a native sheet.
-    get "me/sheets/:sheet" => "own_profile_sheets#show", as: :me_sheet, constraints: { sheet: /title|avatar|back/ }
+    get "me/sheets/:sheet" => "own_profile_sheets#show", as: :me_sheet, constraints: { sheet: /title|avatar|name|back|theme/ }
     # Trades, friends and the feed once shared one screen here; its links lead to the friends.
     get "social", to: redirect("/%{locale}/friends"), as: :social
     get "more", to: redirect("/%{locale}/me", status: 301), as: :more
@@ -281,6 +301,9 @@ Rails.application.routes.draw do
     get "how-it-works" => "pages#how_it_works", as: :how_it_works
     # Every release note players were shown, newest first, as the hub's dialog draws them.
     get "release-notes" => "release_notes#index", as: :release_notes
+    # The release note dialog or sheet says it is on screen, which marks the note seen by the player.
+    post "release-notes/:token/view" => "release_notes#view", as: :release_note_view,
+      constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
 
     # Staff only: moderators and administrators.
     get "back-office" => "back_office/dashboard#show", as: :back_office
@@ -296,8 +319,8 @@ Rails.application.routes.draw do
   # Steam sign-in. OmniAuth answers POST /auth/steam itself; Steam
   # comes back to the callback, and any failure lands on /auth/failure.
   # rack-openid turns Steam's GET back into the POST that omniauth-openid
-  # asked for (`_method=post` in return_to), so the callback takes both.
-  match "auth/steam/callback" => "sessions#create", as: :steam_callback, via: %i[get post]
+  # asked for (`_method=post` in return_to), so the callback is a POST.
+  post "auth/steam/callback" => "sessions#create", as: :steam_callback
   get "auth/failure" => "sessions#failure", as: :auth_failure
   resource :session, only: :destroy
 
@@ -305,6 +328,10 @@ Rails.application.routes.draw do
   # every language: outside the locale scope, built with `locale: nil`.
   get "share-images/:token.png" => "share_images#show", as: :share_image, format: false,
     constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+
+  # A step of today's puzzle, by the puzzle's token and the step's: outside the locale scope, built with `locale: nil`.
+  get "daily-pixel/:puzzle_token/:token.png" => "daily_pixel_images#show", as: :daily_pixel_image, format: false,
+    constraints: { puzzle_token: /[1-9A-HJ-NP-Za-km-z]{24}/, token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
 
   get "robots.txt" => "robots#show", format: false
   get "llms.txt" => "llms#show", format: false

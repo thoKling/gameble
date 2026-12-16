@@ -1,14 +1,20 @@
-<%# locals: (count:, offers:, marks:, buyable:) %>
+<%# locals: (count:, offers:, marks:, buyable:, caps: {}) %>
 <div class="shop-panel">
+  <%= turbo_stream_from(*ArchiveStream.streamables) %>
+  <%= turbo_frame_tag ArchiveStream::PANEL, target: "_top" do %>
   <%= render PanelComponent.new(tag: :section, class: "shop-panel__frame", aria: { labelledby: "shop-panel-heading" }) do %>
-    <h2 id="shop-panel-heading" class="market-screen__section shop-panel__heading">
+    <button type="button" class="hub-fold" aria-expanded="true" data-controller="hub-fold" data-action="hub-fold#toggle"
+      data-hub-fold-remember-value="shop-panel-<%= Game::Market::ArchivePrices.week_start.to_date.iso8601 %>">
+      <span class="visually-hidden"><%= t("pages.home.fold", title: t("markets.shop_panel.heading")) %></span><%= pixel_icon("arrow-small-right", class: "hub-fold__chevron") %>
+    </button>
+    <h2 id="shop-panel-heading" class="market-screen__section kicker shop-panel__heading">
       <%= t("markets.shop_panel.heading") %> <span class="shop-panel__count"><%= t("markets.shop_panel.count", count:) %></span>
     </h2>
     <p class="shop-panel__line"><%= t("markets.shop_panel.line") %></p>
     <% if offers.any? %>
       <ul class="shop-panel__list" aria-label="<%= t("markets.shop_panel.list_label") %>">
         <% offers.each do |row| %>
-          <%= render "market/shops/offer", row:, marks:, buyable:, stock: false, tile_id: false, size: :s %>
+          <%= render "market/shops/offer", row:, marks:, buyable:, caps:, stock: false, tile_id: false, size: :s %>
         <% end %>
       </ul>
     <% else %>
@@ -19,5 +25,6 @@
     <p class="shop-panel__foot">
       <%= render ButtonComponent.new(variant: :link, href: market_shop_path, aria_label: t("markets.shop_panel.see_all_label")) do %><%= t("markets.shop_panel.see_all") %><% end %>
     </p>
+  <% end %>
   <% end %>
 </div>

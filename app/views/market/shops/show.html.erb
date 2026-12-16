@@ -5,28 +5,40 @@
 <% content_for :phone_back do %><%= phone_back_link t("market.listings.show.back"), market_path %><% end %>
 <%= tag.section class: "market-shop page page--wide", aria: { labelledby: "market-shop-heading" },
       data: { controller: "next-page purchase-dialog", action: "focusout->next-page#focusLeft" } do %>
+  <%= turbo_stream_from(*ArchiveStream.streamables) %>
   <h1 id="market-shop-heading" class="visually-hidden" tabindex="-1" data-purchase-dialog-target="heading"><%= t(".heading") %></h1>
   <%= render "shell/balance_chip", placement: :header %>
   <% if @suspended %><%= render "market/suspended_banner" %><% end %>
   <div class="market-shop__intro">
     <p class="market-shop__line"><%= t(".line") %></p>
+    <details class="market-shop__how">
+      <summary class="market-shop__how-heading"><%= pixel_icon("arrow-small-right", class: "market-shop__how-chevron") %><%= t(".how.heading") %></summary>
+      <ul class="market-shop__how-list">
+        <% t(".how.items", size: @settings.archive_list_size, purchases: Game::Market::ArchiveCaps::WEEKLY_PURCHASES, **archive_auction_terms).each do |item| %><li><%= item %></li><% end %>
+      </ul>
+    </details>
     <% unless current_player %>
-      <p class="market-shop__sign-in"><%= sign_in_button t(".sign_in"), origin: market_shop_path, class: "button button--primary" %></p>
+      <p class="market-shop__sign-in"><%= render ButtonComponent.new(href: sign_in_path(origin: market_shop_path)) do %><%= t(".sign_in") %><% end %></p>
     <% end %>
   </div>
-  <%= render "market/shops/filters", filters: @filters, rarities: @rarities, seasons: @seasons, sort: @sort, wanted_count: @wanted_count %>
+  <% results = t(".cards", count: @counts.cards) %>
+  <%= render "market/shops/filters", filters: @filters, rarities: @rarities, sort: @sort, results:, wanted_count: @wanted_count, caps: @caps %>
+  <%= turbo_frame_tag "collection-results", target: "_top", data: { turbo_action: "replace" } do %>
+  <p id="collection-results-status" class="visually-hidden" role="status"><%= results %></p>
+  <%= render "market/shops/sorts", filters: @filters, seasons: @seasons, sort: @sort %>
   <% if @offers.rows.empty? %>
     <%= render EmptyStateComponent.new(line: @filters.any? ? t(".no_match") : t(".empty")) do |empty| %>
       <% if @filters.any? %>
-        <% empty.with_action do %><%= render ButtonComponent.new(variant: :secondary, size: :small, href: market_shop_path(sort: @sort)) do %><%= t("library.filters.clear") %><% end %><% end %>
+        <% empty.with_action do %><%= render ButtonComponent.new(variant: :secondary, size: :small, href: market_shop_path(sort: @sort), data: { clears_filters: "all" }) do %><%= t("library.filters.clear") %><% end %><% end %>
       <% end %>
     <% end %>
   <% else %>
     <p class="market-shop__count"><%= t(".cards", count: @counts.cards) %> · <%= t(".editions", count: @counts.editions) %></p>
     <ul id="archive-offers" class="market-screen__tiles market-shop__tiles" aria-label="<%= t(".list_label") %>">
-      <%= render "market/shops/offers", rows: @offers.rows, marks: @marks, buyable: @buyable %>
+      <%= render "market/shops/offers", rows: @offers.rows, marks: @marks, buyable: @buyable, caps: @caps %>
     </ul>
   <% end %>
   <%= render "market/shops/pages", offers: @offers, sort: @sort, page: @page, filters: @filters %>
+  <% end %>
   <%= render "shell/purchase_dialog", frame: "archive-purchase", loading: t("market.shops.dialog.loading") if @buyable %>
 <% end %>

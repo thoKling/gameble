@@ -21,7 +21,7 @@ class MarketBadgesSystemTest < ApplicationSystemTestCase
     @rival = accounts_players(:administrator)
     @rival.update!(persona_name: "Rival")
     @card = catalog_card_seasons(:common_card_one)
-    Game::Market::Settings.delete_all
+    delete_market_settings!
     open_market!(first_opened_at: 1.day.ago, increment_basis_points: 500)
     hold(@seller, @card.id, 1, reserved: 1)
     @listing = listing!(seller: @seller, card_season: @card, starting_price: 20_000, ends_at: 1.day.from_now)
@@ -30,10 +30,7 @@ class MarketBadgesSystemTest < ApplicationSystemTestCase
   end
 
   def sign_in_through_the_site(player)
-    mock_steam_sign_in(player.steam_id)
-    visit home_path(locale: :en)
-    click_steam_sign_in
-    assert_signed_in
+    sign_in_browser(player.steam_id)
   end
 
   test "the market badges, the balance and the polite region follow an outbid on the hub and the badge goes when the player raises" do

@@ -9,7 +9,7 @@ import {
   revealMarked,
   revealStarted,
 } from "./booster_opening"
-import { bannerShown, idle, lock, locked } from "./booster_state"
+import { bannerShown, lock } from "./booster_state"
 import { CLICK_AFTER_DRAG, Layout, REVEAL_GUARD } from "./booster_types"
 import {
   activation,
@@ -210,6 +210,12 @@ describe("controls", () => {
     expect(originKind({ ...cardStored(revealMarked(pile, 0, 0), 0), reserve: "standard" })).toBeNull()
     expect(originKind(revealMarked({ ...dealt(["common"]), ...special }, 0, 0))).toBe(handKind)
     expect(originKind({ ...startWith(), ...special })).toBe("bonus")
+  })
+
+  it("names a Pixel capsule ahead in the special reserve by its own kind", () => {
+    const pixel = { reserve: "special" as const, bank: bank(1, { special: 1, nextSpecialKind: "pixel" }) }
+
+    expect(originKind({ ...startWith(), ...pixel })).toBe("pixel")
   })
 
   it("enables the zoom's steps toward filled neighbours", () => {

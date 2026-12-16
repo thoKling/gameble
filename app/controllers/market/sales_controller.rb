@@ -4,16 +4,27 @@ module Market
     include CopyGrid
     include DeckHoldingLoading
 
-    throttle_player to: 10, only: %i[create sell], path: -> { new_market_sale_path }, alert: "market.sales.create.throttled"
+    throttle_player to: 10, only: :create, path: -> { new_market_sale_path }, alert: "market.sales.create.throttled"
+    throttle_player to: 240, only: :preview, path: -> { new_market_sale_path }, alert: "market.sales.create.throttled"
 
     def new
       authorize %i[market sale], :new?
       load_page(card_slug: asked_card_slug(params[:slug]))
       prefill
+      return render(formats: :html) if redirect_followed_by_turbo?
+
       respond_to do |format|
         format.html
         format.turbo_stream
       end
+    end
+
+    # The figures under a typed starting price, read from the settings in force and the orders the auction would convert.
+    def preview
+      authorize %i[market sale], :preview?
+      @settings = Game::Market::CurrentSettings.call
+      @open = @settings&.open.present?
+      render json: figures_for(order_prices([ params[:ref].to_s ]).values.first, params[:starting_price]).to_h
     end
 
     def create
@@ -22,6 +33,7 @@ module Market
       result = card_season_id && list(card_season_id)
       if result&.success?
         return head(:created) if request.format.json?
+        return show_listed(result.value!, card_season_id) if request.format.turbo_stream?
 
         return redirect_to market_listing_path(token: result.value!.token), status: :see_other
       end
@@ -29,17 +41,29 @@ module Market
       refuse_sale(result ? result.failure : :copy_not_free)
     end
 
-    def sell
-      authorize %i[market sale], :sell?
-      card_season_id = Game::Market::EntrustableCopies.resolve([ posted_ref ])[posted_ref]
-      result = card_season_id && Game::Market::SellToOrder.new.call(player: current_player, card_season_id:, order_token: params[:order].to_s,
-        settings_token: params[:settings].to_s)
-      return sold_to_order(result.value!, card_season_id) if result&.success?
-
-      refuse_sale(result ? result.failure : :copy_not_free)
-    end
-
     private
+      Listed = Data.define(:title, :token)
+
+      # The sale stays on this screen, drawn again from what the seller still holds, so the next one can follow at once.
+      def show_listed(listing, card_season_id)
+        title = Game::Market::CardNames.call([ card_season_id ])[card_season_id]&.title
+        load_page(card_slug: asked_card_slug(params[:card].presence))
+        @listed = Listed.new(title:, token: listing.token)
+        render :create
+      end
+
+      def figures_for(order_prices, typed_start)
+        return Game::Market::SalePreview::EMPTY unless @settings
+
+        Game::Market::SalePreview.call(starting_price: Game::Market::TypedAmount.price(typed_start), settings: @settings, order_prices: order_prices.to_a)
+      end
+
+      def sale_figures = figures_for(@order_prices[@chosen_ref], @values[:start])
+      helper_method :sale_figures
+
+      # A form posted through Turbo follows its redirect here still preferring a stream; only the grid's next page is answered with one.
+      def redirect_followed_by_turbo? = request.format.turbo_stream? && params[:page].blank?
+
       def load_page(card_slug: nil)
         @settings = Game::Market::CurrentSettings.call
         @open = @settings&.open.present?
@@ -48,11 +72,12 @@ module Market
         @wanted = Game::Market::WantedCopies.call(current_player).index_by(&:ref)
         @filter = copy_filter(doubles_by_default: false, wanted_ids: @wanted.values.map(&:card_season_id))
         load_grid
+        load_sale_slots
         load_deck_holding
         choose(@copies.first.ref) if @pagy.count == 1 && !@filter.narrowing?
         @available = listed? ? Game::Market::Balance.call(current_player).available : 0
         @values = { start: "", duration: @settings&.preselected_duration_hours.to_s }
-        @sold_to_order = flash[:sold_to_order]
+        fill_start("") if @chosen_ref
       end
 
       def load_grid
@@ -64,7 +89,17 @@ module Market
         @card_title = card_title if @card_slug
         @price_offered = Game::Market::MarketState.call(@settings).first_opened?
         @prices = sale_prices(@copies.map(&:ref))
-        @orders = best_orders(@copies.map(&:ref))
+        @order_prices = order_prices(@copies.map(&:ref))
+      end
+
+      # The next slot is offered only at the limit itself: above it, one slot more would still leave no room.
+      def load_sale_slots
+        return unless listed?
+
+        @sale_limit = Game::Capacity.limit(current_player, :sale)
+        open_sales = Game::Market::OpenSales.call(current_player)
+        @slots_full = open_sales >= @sale_limit
+        @sale_slot = Game::SlotOffer.call(:sale, limit: @sale_limit, used: open_sales) if @open && open_sales == @sale_limit
       end
 
       def listed? = current_player.present? && @settings.present?
@@ -84,7 +119,7 @@ module Market
         @chosen_ref = ref
         @chosen_copy = copy
         @prices = @prices.merge(sale_prices([ ref ])) unless @prices.key?(ref)
-        @orders = @orders.merge(best_orders([ ref ])) unless @orders.key?(ref)
+        @order_prices = @order_prices.merge(order_prices([ ref ])) unless @order_prices.key?(ref)
         true
       end
 
@@ -96,19 +131,18 @@ module Market
         ids.transform_values { prices[it] }
       end
 
-      # The best order each edition can serve, by ref; only while the market is open.
-      def best_orders(refs)
+      # Every eligible order price each edition holds, best first, by ref; only while the market is open.
+      def order_prices(refs)
         return {} unless @open && current_player && refs.any?
 
         ids = Game::Market::EntrustableCopies.resolve(refs)
-        best = Game::Market::EligibleOrders.best(ids.values, except: current_player.id)
-        ids.transform_values { best[it] }.compact
+        found = Game::Market::EligibleOrders.prices(ids.values, except: current_player.id)
+        ids.transform_values { found[it] }.compact
       end
 
-      def sold_to_order(order, card_season_id)
-        amounts = helpers.order_sale_amounts(order.price, Game::Market::FindSettings.call(params[:settings]))
-        flash[:sold_to_order] = { "card" => Game::Market::CardNames.call([ card_season_id ])[card_season_id].title, "received" => amounts[:received] }
-        redirect_to(params[:card].present? ? new_market_card_sale_path(slug: params[:card].to_s) : new_market_sale_path, status: :see_other)
+      # The start the seller has not typed: the one an untouched form carries.
+      def fill_start(typed)
+        @values[:start] = typed.presence || Game::Market::SalePreview.prefilled_start(@order_prices.fetch(@chosen_ref, []), @settings.minimum_price(@chosen_copy.card.rarity.to_sym)).to_s
       end
 
       def asked_card_slug(slug)
@@ -122,7 +156,7 @@ module Market
       def prefill
         return unless choose(params[:ref].to_s)
 
-        @values[:start] = Game::Market::TypedAmount.price(params[:start]).to_s
+        fill_start(Game::Market::TypedAmount.price(params[:start]).to_s)
         @relisting = params[:relisting].to_s == "1"
       end
 
@@ -137,12 +171,11 @@ module Market
         load_page(card_slug: asked_card_slug(params[:card].presence))
         @refusal_code = code
         keep_posted_values
-        @refusal_slot = helpers.sale_refusal_slot(code, invalid_price_at: invalid_price_field)
-        @refusal_slot = :form if @refusal_slot == :order && !(@open && @chosen_copy)
-        @refusal = refusal_message(code)
+        @refusal_slot = helpers.sale_refusal_slot(code, invalid_price_at: invalid_price_field, slots_drawn: @holds_copies && @slots_full)
+        @refusal = Game::Market::ListCard.failure_message(code, **refusal_values(code))
         @signed_out = code == :player_required
         status = @signed_out ? :unauthorized : :unprocessable_content
-        return render(json: { error: { message: @refusal } }, status:) if request.format.json?
+        return render(json: { error: { code:, message: @refusal } }, status:) if request.format.json?
 
         render :new, status:
       end
@@ -166,19 +199,6 @@ module Market
 
       def invalid_price_field
         :starting_price unless Game::Market::TypedAmount.price(params[:starting_price])
-      end
-
-      def refusal_message(code)
-        return Game::Market::ListCard.failure_message(code, **refusal_values(code)) unless code == :best_order_changed && outbid?
-
-        t("market.sales.order.better", amount: helpers.picoins_label(@orders.fetch(@chosen_ref).price))
-      end
-
-      # The posted order still stands but another now comes first.
-      def outbid?
-        card_season_id = Game::Market::EntrustableCopies.resolve([ posted_ref ])[posted_ref]
-        @orders.key?(@chosen_ref) && card_season_id.present? &&
-          Game::Market::EligibleOrders.call(card_season_id, except: current_player.id).exists?(token: params[:order].to_s)
       end
 
       def refusal_values(code)

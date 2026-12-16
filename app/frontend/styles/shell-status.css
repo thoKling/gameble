@@ -228,9 +228,10 @@ html:has(body > .ticker) {
   text-align: center;
 }
 
-.tab-bar__alpha {
+/* Below the current tab's 3px accent bar, so the tag is never cut by it. */
+.tab-bar__beta {
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--space-2));
   left: 0;
 }
 

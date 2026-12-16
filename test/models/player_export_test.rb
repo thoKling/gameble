@@ -1,20 +1,41 @@
 require "test_helper"
 require_relative "../support/game_packs"
+require_relative "../support/catalog_seeds"
+require_relative "../../app/domains/game/test/support/daily_pixel_records"
 require_relative "../support/game_trades"
 require_relative "../support/custom_sets"
 require_relative "../support/feed_reactions"
+require_relative "../../app/domains/game/test/support/achievement_records"
+require_relative "../../app/domains/catalog/test/support/catalog_sets"
+require_relative "../../app/domains/accounts/test/support/player_records"
+require_relative "../../app/domains/game/test/support/cosmetics"
+require_relative "../../app/domains/game/test/support/showcases"
+require_relative "../../app/domains/game/test/support/set_tiers"
+require_relative "../../app/domains/game/test/support/feed_entries"
+require_relative "../../app/domains/game/test/support/service_grades"
 
 class PlayerExportTest < ActiveSupport::TestCase
   include GamePacks
+  include CatalogSeeds
+  include DailyPixelRecords
   include GameTrades
   include CustomSets
   include FeedReactions
+  include AchievementRecords
+  include CatalogSets
+  include PlayerRecords
+  include Cosmetics
+  include Showcases
+  include SetTiers
+  include FeedEntries
+  include ServiceGrades
 
   SECTIONS = %i[exportedAt profile identities collection showcase packs dailyBonusDays goalRewardWeeks weeklyContributions setTiers
-    firstDiscoveries feedEntries feedReactions achievements cardBacks friends pendingInvitations trades customSets steamLibrary goals goalsCompleted profilesViewed profileVisitsReceived linksOpened codeContributionGrantedAt discordMemberAt decks duels wallet picoinEntries listings bids buyOrders salesToOrders archivePurchases boughtSlots reportsFiled reportsReceived
+    firstDiscoveries feedEntries feedReactions achievements serviceGrades serviceStandings
+    serviceSnapshots committeeSeats promotionNotices seatNotices pioneerWeeks cardBacks menuTheme friends pendingInvitations trades customSets steamLibrary goals goalsCompleted profilesViewed profileVisitsReceived linksOpened codeContributionGrantedAt discordMemberAt supporterGrantedAt decks duels ongoingDuels wallet picoinEntries listings bids buyOrders salesToOrders archivePurchases boughtSlots dailyPixelPlays reportsFiled reportsReceived
     moderationDecisions].freeze
   COUNTING_KEYS = %i[season quantity position openings count received sent available committed goalsCompleted profilesViewed profileVisitsReceived availableDelta committedDelta startingPrice
-    currentPrice finalPrice durationHours maximum priceAfter price bought number score opponentScore value opponentValue].freeze
+    currentPrice finalPrice durationHours maximum priceAfter price bought number score opponentScore value opponentValue grade figure percentile].freeze
 
   setup do
     @player = accounts_players(:player)
@@ -27,6 +48,16 @@ class PlayerExportTest < ActiveSupport::TestCase
     @common = catalog_card_seasons(:common_card_one).id
     @rare = catalog_card_seasons(:rare_card_one).id
     @now = Time.utc(2026, 10, 14, 9, 30)
+  end
+
+  test "the Daily Pixel plays are exported with dates and numbers, and name nothing of the puzzle's game" do
+    puzzle = Game::DailyPixel::Draw.new.call(date: Date.new(2026, 10, 13)).value!
+    play = daily_pixel_play!(puzzle, @player, attempts: 2, found: true)
+
+    plays = export.to_h[:dailyPixelPlays]
+
+    assert_equal [ { puzzleDate: "2026-10-13", attempts: 2, foundAt: play.found_at.utc.iso8601, finishedAt: play.finished_at.utc.iso8601, capsuleGranted: false } ], plays
+    refute_includes plays.to_json, puzzle.token
   end
 
   def export(player = @player, locale: :fr)
@@ -66,7 +97,7 @@ class PlayerExportTest < ActiveSupport::TestCase
   end
 
   test "the identities are listed by provider and date, with no uid and no hash" do
-    Accounts::Identity.create!(player: @player, provider: "discord", uid: "d-secret-uid", email_hash: "feedbeef")
+    create_identity!(@player, provider: "discord", uid: "d-secret-uid", email_hash: "feedbeef")
 
     hash = export.to_h
 
@@ -80,9 +111,8 @@ class PlayerExportTest < ActiveSupport::TestCase
     opened = create_pack(@player, cards: [ @portal, @portal, @common, @rare, @portal ], available_at: 2.minutes.ago)
     Game::OpenPack.new.call(player: @player).value!
     conclude_trade(@friend, @player, offer: { @rare => 1 }, request: { @common => 1 })
-    Game::AchievementUnlock.record(@player.id, :first_booster, Time.utc(2026, 10, 7))
-    Game::ShowcaseEntry.create!(player_id: @player.id, card_season_id: @portal, position: 1)
-    Game::ShowcaseEntry.create!(player_id: @player.id, card_season_id: @rare, position: 0)
+    record_achievement!(@player, :first_booster, at: Time.utc(2026, 10, 7))
+    fill_showcase(@player, [ @rare, @portal ])
 
     hash = export.to_h
 
@@ -108,7 +138,7 @@ class PlayerExportTest < ActiveSupport::TestCase
     assert_equal({ count: 1 }, hash[:friends])
     trade = hash[:trades].sole
     assert_equal [ "accepted", [ { slug: "tin-soldier", season: 1, quantity: 1 } ] ], trade.values_at(:status, :offered)
-    assert_equal %i[status proposedAt closedAt offered], trade.keys
+    assert_equal %i[status proposedAt closedAt lastOpenedAt offered], trade.keys
     assert_no_database_id(hash)
     assert_names_nobody_else(hash, @friend)
   end
@@ -134,17 +164,19 @@ class PlayerExportTest < ActiveSupport::TestCase
 
     assert_equal SECTIONS, hash.keys
     %i[collection showcase packs dailyBonusDays goalRewardWeeks weeklyContributions setTiers firstDiscoveries feedEntries
-       feedReactions achievements trades customSets goals decks duels picoinEntries listings bids buyOrders salesToOrders archivePurchases boughtSlots
+       feedReactions achievements serviceGrades serviceStandings serviceSnapshots committeeSeats promotionNotices seatNotices pioneerWeeks trades customSets goals decks duels ongoingDuels picoinEntries listings bids buyOrders salesToOrders archivePurchases boughtSlots dailyPixelPlays
        reportsFiled reportsReceived moderationDecisions].each { assert_equal [], hash[it], it }
     assert_equal 0, hash[:goalsCompleted]
     assert_equal [ 0, 0 ], hash.values_at(:profilesViewed, :profileVisitsReceived)
     assert_nil hash[:codeContributionGrantedAt]
     assert_nil hash[:discordMemberAt]
+    assert_nil hash[:supporterGrantedAt]
     assert_equal({}, hash[:linksOpened])
     assert_equal({ available: 0, committed: 0 }, hash[:wallet])
     assert_equal({ count: 0 }, hash[:friends])
     assert_equal({ received: 0, sent: 0 }, hash[:pendingInvitations])
     assert_equal({ active: "standard", activeSeason: nil, unlocked: [] }, hash[:cardBacks])
+    assert_equal "default", hash[:menuTheme]
     assert_nil hash[:steamLibrary]
     assert_no_database_id(hash)
   end
@@ -152,7 +184,7 @@ class PlayerExportTest < ActiveSupport::TestCase
   test "the player's decks are listed by name with their cards by slug and season in slot order, never another player's" do
     deck = Game::Deck.create!(player_id: @player.id, name: "Vieux briscards")
     Game::DeckCard.insert_all!([ [ @rare, 1 ], [ @portal, 2 ] ].map do |card_season_id, slot|
-      { deck_id: deck.id, card_season_id:, card_id: Catalog::CardSeason.where(id: card_season_id).pick(:card_id), slot: }
+      { deck_id: deck.id, card_season_id:, card_id: Catalog::CardSeasonFacts.call.where(id: card_season_id).pick(:card_id), slot: }
     end)
     Game::Deck.create!(player_id: @friend.id, name: "Secret garden")
 
@@ -224,12 +256,24 @@ class PlayerExportTest < ActiveSupport::TestCase
   end
 
   test "the export names the card backs unlocked and the active one" do
-    Game::CardBackUnlock.record(@player.id, "set-theme-rpg", Time.utc(2026, 10, 10, 8))
+    unlock_card_back!(@player, "set-theme-rpg", at: Time.utc(2026, 10, 10, 8))
     Game::ChooseCardBack.new.call(player: @player, back: "set-theme-rpg").value!
 
     hash = export.to_h
 
     assert_equal({ active: "set-theme-rpg", activeSeason: nil, unlocked: [ { back: "set-theme-rpg", unlockedAt: "2026-10-10T08:00:00Z" } ] }, hash[:cardBacks])
+  end
+
+  test "the export names the active menu theme, and the default one once it is taken off" do
+    set_id = insert_set([], {}, key: "rpg")
+    record_set_tier!(@player, set_id, "complete")
+    Game::ChooseMenuTheme.new.call(player: @player, theme: "rpg").value!
+
+    assert_equal "rpg", export.to_h[:menuTheme]
+
+    Game::ChooseMenuTheme.new.call(player: @player, theme: nil).value!
+
+    assert_equal "default", export.to_h[:menuTheme]
   end
 
   test "one player's export holds none of another's cards, packs, name, token or code" do
@@ -286,5 +330,39 @@ class PlayerExportTest < ActiveSupport::TestCase
   test "the file is named by the UTC day of the export" do
     assert_equal "gameble-export-2026-10-14.json", export.filename
     assert_equal "gameble-export-2026-10-15.json", PlayerExport.new(@player, locale: :en, now: Time.utc(2026, 10, 15, 0, 5)).filename
+  end
+
+  test "the player's grades, standings, snapshots, seats, notices and pioneer weeks are exported, and nobody else's" do
+    [ [ @player, "archives", 3 ], [ @friend, "bourse", 4 ] ].each do |player, service, grade|
+      give_grade!(player, service, grade)
+      standing!(player, service, figure: 30, percentile: 80)
+      service_snapshot!(player, service, week_start: Date.new(2026, 10, 5), figure: 20, percentile: 70)
+      seat!(service, 2, player)
+      promotion_notice!(player, service, grade)
+      seat_notice!(player, 2)
+      weekly_pioneer!(player, Date.new(2026, 9, 28) + (player == @player ? 0 : 7))
+    end
+
+    hash = export.to_h
+
+    assert_equal [ [ "archives", 3 ] ], hash[:serviceGrades].map { it.values_at(:service, :grade) }
+    assert_equal [ [ "archives", 30, 80 ] ], hash[:serviceStandings].map { it.values_at(:service, :figure, :percentile) }
+    assert_equal [ { week: "2026-10-05", service: "archives", figure: 20, percentile: 70 } ], hash[:serviceSnapshots]
+    assert_equal [ { service: "archives", season: 2 } ], hash[:committeeSeats]
+    assert_equal [ [ "archives", 3 ] ], hash[:promotionNotices].map { it.values_at(:service, :grade) }
+    assert_equal [ 2 ], hash[:seatNotices].map { it[:season] }
+    assert_equal [ "2026-09-28" ], hash[:pioneerWeeks]
+    assert [ *hash[:serviceGrades].pluck(:reachedAt), *hash[:serviceStandings].pluck(:updatedAt), *hash[:promotionNotices].pluck(:createdAt), *hash[:seatNotices].pluck(:createdAt) ].all?
+    assert_not_includes hash.to_json, "bourse"
+    assert_no_database_id(hash)
+    assert_names_nobody_else(hash, @friend)
+  end
+
+  test "a promotion entry names its service and grade" do
+    promotion_entry!(@player, "archives", 3, now: Time.utc(2026, 12, 2, 1))
+
+    promotion = export.to_h[:feedEntries].find { it[:kind] == "promotion" }
+
+    assert_equal({ kind: "promotion", service: "archives", grade: 3, occurredAt: "2026-12-02T01:00:00Z" }, promotion)
   end
 end

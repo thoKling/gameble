@@ -1,0 +1,34 @@
+<%# locals: (frame:, game:, now:, numbers: nil) %>
+<% if frame.nil? %>
+  <%= render "daily_pixels/board_idle", puzzle: "", finished: false %>
+  <header class="daily-pixel__head">
+    <h2 class="daily-pixel__kicker kicker"><%= t("daily_pixels.show.title") %></h2>
+    <%= render "daily_pixels/close" %>
+  </header>
+  <p class="empty-state__line"><%= daily_pixel_coming_line %></p>
+<% else %>
+  <span hidden data-controller="daily-pixel-snapshot" data-daily-pixel-snapshot-attempts-value="<%= game.attempts.size %>"
+    data-daily-pixel-snapshot-misses-value="<%= daily_pixel_misses(game) %>" data-daily-pixel-snapshot-finished-value="<%= game.finished? %>"
+    data-daily-pixel-snapshot-puzzle-value="<%= frame.token %>"></span>
+  <%= render "daily_pixels/board_idle", puzzle: frame.token, finished: true if game.finished? %>
+  <header class="daily-pixel__head">
+    <h2 class="daily-pixel__kicker kicker"><%= t("daily_pixels.show.kicker", date: daily_pixel_date(frame.date)) %></h2>
+    <p class="daily-pixel__count"><%= daily_pixel_count_line(game) %></p>
+    <%= render "daily_pixels/close" %>
+  </header>
+  <div class="daily-pixel__layout">
+    <% if game.finished? %>
+      <%= render "daily_pixels/reveal", frame:, game:, numbers: %>
+    <% else %>
+      <%= render "daily_pixels/board", frame:, game:, now: %>
+      <div class="daily-pixel__side">
+        <div class="daily-pixel__answer-block">
+          <%= label_tag "daily-pixel-field", t("daily_pixels.show.answer_title"), class: "daily-pixel__label kicker" %>
+          <p class="daily-pixel__refusal" role="alert"><%= flash[:alert] if turbo_frame_request? %></p>
+          <%= render "daily_pixels/answer_field" %>
+          <%= render "daily_pixels/attempts", game: %>
+        </div>
+      </div>
+    <% end %>
+  </div>
+<% end %>

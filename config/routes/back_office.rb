@@ -8,7 +8,14 @@ scope "back-office", module: :back_office, as: :back_office do
     post :discard, on: :member
   end
 
-  resources :code_contributions, path: "code-contributions", only: :create
+  resources :code_contributions, path: "code-contributions", only: %i[create destroy], param: :token,
+    constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+  resources :supporters, only: %i[create destroy], param: :token,
+    constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
+
+  # The donors the credits page thanks, administrators only: names typed in by hand.
+  resources :credit_donors, path: "credit-donors", param: :token, only: %i[index create destroy],
+    constraints: { token: /[1-9A-HJ-NP-Za-km-z]{24}/ }
 
   resources :seasons, only: %i[index show update], param: :number, constraints: { number: /\d+/ } do
     post :publish, on: :collection
@@ -69,8 +76,12 @@ scope "back-office", module: :back_office, as: :back_office do
   post "market/charts/:kind/unpublish" => "chart_publications#unpublish", as: :unpublish_chart,
     constraints: { kind: /reactor|rarity_prices|edition_sales/ }
 
-  # How duels play, staff only: the finished duels of one rules version, live apart from practice.
+
+  # How duels play, staff only: the finished duels of one rules version, practice apart.
   resource :duels, only: :show
+
+  # The Daily Pixel's recent days, staff only: players, finders and failures per day.
+  resource :daily_pixel, path: "daily-pixel", only: :show
 
   # The card preview, both renderers side by side, administrators only.
   resources :cards, only: :index

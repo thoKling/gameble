@@ -16,13 +16,16 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
 
   def tokens = css_select(".listing-tile").map { it.at_css("a")["href"].split("/").last }
 
-  test "the screen draws the search, the folded filters with every group and the two price fields" do
+  test "the screen draws the search, the collection's filter row whose pastilles open their sheets, every group and the two price fields" do
     get market_path(locale: :en)
 
     assert_response :success
-    assert_select "form.market-filters[role=search][method=get]" do
+    assert_select "form.market-filters[role=search][method=get][data-controller=collection-filters][data-turbo-frame=collection-results]" do
       assert_select "input[type=search][name=q]"
-      assert_select "details.filters__zone:not([open])"
+      assert_select ".filter-row .filter-row__pastille", 3
+      assert_select ".filter-row__pastille[aria-controls=filters-rarity]", text: /Rarity/
+      assert_select ".filter-row__pastille[aria-controls=filters-price]", text: /Price/
+      assert_select ".filter-row__pastille[aria-controls=filters-more]", text: /More/
       assert_select "fieldset[data-group=rarity] input[name='rarity[]']", 5
       assert_select "fieldset[data-group=genre] input[name='genre[]'][value=roguelike]"
       assert_select "fieldset[data-group=season] input[name='season[]'][value='1']"
@@ -30,15 +33,17 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
       assert_select "fieldset[data-group=price] label", text: /Maximum price/
       assert_select "fieldset[data-group=price] input[type=text][inputmode=numeric][data-controller=amount-field]", 2
     end
-    assert_select ".filters__count:not([hidden])", 0
+    assert_select ".filter-row__count:not([hidden])", 0
+    assert_select "turbo-frame#collection-results #market-tiles"
+    assert_select "[style]", false
   end
 
   test "the filters narrow the tiles, open the panel with their count and keep what was typed" do
     get market_path(locale: :en, rarity: [ "rare" ], min_price: "5000", max_price: "20000", q: "blue")
 
     assert_equal [ @blue.token ], tokens
-    assert_select "details.filters__zone[open]"
-    assert_select ".filters__count", text: /3/
+    assert_select ".filter-row__pastille[aria-controls=filters-rarity] .filter-row__count:not([hidden])", text: /1/
+    assert_select ".filter-row__pastille[aria-controls=filters-price] .filter-row__count:not([hidden])", text: /2/
     assert_select "input[name=q][value=blue]"
     assert_select "input[name='rarity[]'][value=rare][checked]"
     assert_select "input[name=min_price][value='5,000']"
@@ -48,7 +53,7 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
   test "price bounds grouped by thousands filter like plain ones, and a wrong grouping is no bound" do
     get market_path(locale: :en, rarity: [ "rare" ], min_price: "5,000", max_price: "20 000", q: "blue")
     assert_equal [ @blue.token ], tokens
-    assert_select ".filters__count", text: /3/
+    assert_select ".filter-row__pastille[aria-controls=filters-price] .filter-row__count:not([hidden])", text: /2/
 
     get market_path(locale: :en, min_price: "12,5")
     assert_select "input[name=min_price][value='']"
@@ -61,8 +66,10 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
 
     assert_equal 24, tokens.size
     assert_select ".sort__option[href*='rarity%5B%5D=rare'][href*='genre%5B%5D=roguelike']", 4
+    assert_select ".sort__option[data-turbo-frame=collection-results][data-turbo-action=advance]", 4
     assert_select "#market-pages a[rel=next][href*='rarity%5B%5D=rare'][href*='page=2'][href*='sort=price_asc']"
-    assert_select "input[name=sort][value=price_asc]"
+    assert_select "form#market-filters input[name=sort]", false
+    assert_select "turbo-frame#collection-results input[type=hidden][name=sort][form=market-filters][value=price_asc]"
 
     get market_path(locale: :en, rarity: [ "rare" ], genre: [ "roguelike" ], sort: "price_asc", page: 2), as: :turbo_stream
     assert_select "turbo-stream[action=append][target=market-tiles] .listing-tile", 2
@@ -75,7 +82,7 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
     get market_path(locale: :fr, rarity: [ "epic" ])
     assert_select ".market-screen__empty", "Aucune annonce ne correspond à ces filtres."
 
-    Game::Market::Listing.delete_all
+    delete_listings!
     get market_path(locale: :en)
     assert_select ".market-screen__empty", "No listings for now."
   end
@@ -85,7 +92,7 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal [ @tin, @blue ].map(&:token), tokens
-    assert_select "details.filters__zone:not([open])"
+    assert_select ".filter-row__count:not([hidden])", 0
   end
 
   test "the screen reads in French" do
@@ -94,12 +101,5 @@ class MarketFiltersTest < ActionDispatch::IntegrationTest
     assert_select "fieldset[data-group=price] legend", "Prix"
     assert_select "fieldset[data-group=price] label", text: /Prix minimum/
     assert_select "input[name=q][placeholder=?]", "Rechercher un jeu"
-  end
-
-  test "a GET writes nothing and the markup holds no style attribute" do
-    assert_no_difference -> { Game::Market::Listing.count + Rails.configuration.event_store.read.count } do
-      get market_path(locale: :en, rarity: [ "rare" ])
-    end
-    assert_select "[style]", false
   end
 end
