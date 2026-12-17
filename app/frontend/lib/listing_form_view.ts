@@ -1,4 +1,4 @@
-import { chosenEdition, lines, type Field, type ListingState, type Refusal } from "./listing_form"
+import { chosenEdition, lines, opening, type Field, type ListingState, type Refusal } from "./listing_form"
 import { t } from "./i18n"
 import { picoins } from "./picoins"
 
@@ -7,7 +7,8 @@ export type ListingStrings = {
   invalidPrice: string
   minimumHint: string
   minimumRefusal: string
-  orderWaiting: string
+  opening: string
+  orderLeft: string
   stampShort: string
   status: string
   step: string
@@ -24,6 +25,9 @@ export type FieldView = { error: string | null }
 export type FieldsView = {
   chosen: string
   hint: string
+  startText: string
+  opening: string
+  left: string
   start: FieldView
   duration: string
   locked: boolean
@@ -34,7 +38,6 @@ export type SummaryView = {
   commission: number | null
   received: number | null
   disabled: boolean
-  primary: boolean
   shortfall: string | null
   status: string
 }
@@ -60,9 +63,21 @@ function fieldView(field: Field, state: ListingState, forms: Forms): FieldView {
   return { error: shown && shown.field === field ? refusalText(shown, state, forms) : null }
 }
 
+function openingText(state: ListingState, { locale, strings }: Forms): Pick<FieldsView, "opening" | "left"> {
+  const shown = opening(state)
+  if (shown === null) return { opening: "", left: "" }
+  const amount = (figure: number) => picoins(figure, { locale })
+  return {
+    opening: shown.price === null ? "" : t(strings.opening, { amount: amount(shown.price) }),
+    left: shown.left.map((order) => t(strings.orderLeft, { amount: amount(order) })).join(" "),
+  }
+}
+
 export function fieldsViewOf(state: ListingState, forms: Forms): FieldsView {
   const edition = chosenEdition(state)
   return {
+    ...openingText(state, forms),
+    startText: state.start,
     chosen: edition?.ref ?? "",
     hint: edition
       ? t(forms.strings.minimumHint, {
@@ -82,14 +97,6 @@ export function statusOf(figure: number | null, { locale, strings }: Forms): str
 
 export type Wallet = { open: boolean; available: number }
 
-// An order waiting for the chosen edition is said before what the auction would bring.
-function choiceStatus(state: ListingState, forms: Forms, received: number | null): string {
-  const order = chosenEdition(state)?.order ?? null
-  const waiting =
-    order === null ? "" : t(forms.strings.orderWaiting, { amount: picoins(order, { locale: forms.locale }) })
-  return [waiting, statusOf(received, forms)].filter((text) => text !== "").join(". ")
-}
-
 export function summaryViewOf(state: ListingState, forms: Forms, { open, available }: Wallet): SummaryView {
   const shown = lines(state)
   const missing = shown && shown.stamp > available ? shown.stamp - available : null
@@ -98,11 +105,17 @@ export function summaryViewOf(state: ListingState, forms: Forms, { open, availab
     commission: shown?.commission ?? null,
     received: shown?.received ?? null,
     disabled: !open || shown === null || missing !== null,
-    primary: (chosenEdition(state)?.order ?? null) === null,
     shortfall:
       missing === null ? null : t(forms.strings.stampShort, { amount: picoins(missing, { locale: forms.locale }) }),
-    status: choiceStatus(state, forms, shown?.received ?? null),
+    status: statusOf(shown?.received ?? null, forms),
   }
+}
+
+export function slotOfferHref(href: string, ref: string | null): string {
+  const url = new URL(href)
+  if (ref === null) url.searchParams.delete("ref")
+  else url.searchParams.set("ref", ref)
+  return url.toString()
 }
 
 export function stepText(state: ListingState, { strings }: Forms): string {

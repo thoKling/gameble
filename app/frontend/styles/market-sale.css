@@ -1,3 +1,7 @@
+.market-sale__region {
+  display: contents;
+}
+
 .market-sale__header,
 .market-sale__form {
   display: flex;
@@ -31,6 +35,12 @@
 
 .market-sale__relisting {
   color: var(--color-gold);
+}
+
+.market-sale__sold {
+  margin: 0;
+  color: var(--color-muted);
+  font: var(--font-body-small);
 }
 
 .market-sale__refusal,
@@ -78,7 +88,8 @@
   border: 0;
 }
 
-[data-layout="wide"] .sale-summary__rules {
+[data-layout="wide"] .sale-summary__rules,
+[data-layout="wide"] .sale-summary__slots {
   grid-column: 1;
 }
 
@@ -272,26 +283,13 @@
   display: none;
 }
 
-.sale-durations {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-}
-
-.sale-durations .sale-field__label,
-.sale-durations .sale-field__error {
-  flex: 1 0 100%;
+.sale-durations__options {
+  align-self: flex-start;
 }
 
 .sale-durations__choice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  min-width: 5.5rem;
   min-height: var(--space-touch-min);
-  color: var(--color-text-bright);
-  font: var(--font-body);
-  cursor: pointer;
 }
 
 .sale-summary {
@@ -351,6 +349,12 @@
   font: var(--font-body-small);
 }
 
+.sale-summary__slots {
+  margin: 0;
+  color: var(--color-text-bright);
+  font: var(--font-body-small);
+}
+
 .sale-cell__price {
   font: var(--font-body-small);
 }
@@ -373,38 +377,4 @@
   color: var(--color-muted);
   font: var(--font-body-small);
   overflow-wrap: anywhere;
-}
-
-.sale-grid__decked {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sale-grid__decked:not(:has(li)) {
-  display: none;
-}
-
-.sale-decked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  background: var(--color-panel);
-  box-shadow: var(--control-border);
-}
-
-.sale-decked__title {
-  color: var(--color-text);
-  font: var(--font-body);
-}
-
-.sale-decked__holding {
-  flex-direction: row;
-  flex-wrap: wrap;
 }

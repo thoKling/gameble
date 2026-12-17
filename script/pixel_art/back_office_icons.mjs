@@ -1,6 +1,22 @@
 // The back-office home's tile icons, 11 × 11, text colour: one per tool,
 // exported as office-<tool>.svg.
 export const BACK_OFFICE_ICONS = {
+  "daily-pixel": {
+    look: "a checkerboard of coarse pixels",
+    grid: [
+      "ccc...ccc..",
+      "ccc...ccc..",
+      "ccc...ccc..",
+      "...ccc...cc",
+      "...ccc...cc",
+      "...ccc...cc",
+      "ccc...ccc..",
+      "ccc...ccc..",
+      "ccc...ccc..",
+      "...........",
+      "...........",
+    ],
+  },
   reports: {
     look: "a flag on its pole",
     grid: [
@@ -159,6 +175,22 @@ export const BACK_OFFICE_ICONS = {
       ".c.....cc.c",
       ".c.......cc",
       ".ccc.......",
+    ],
+  },
+  "credit-donors": {
+    look: "an outlined heart",
+    grid: [
+      ".ccc...ccc.",
+      "c...c.c...c",
+      "c....c....c",
+      "c.........c",
+      "c.........c",
+      ".c.......c.",
+      "..c.....c..",
+      "...c...c...",
+      "....c.c....",
+      ".....c.....",
+      "...........",
     ],
   },
   market: {

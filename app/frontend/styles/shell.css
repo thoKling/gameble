@@ -42,6 +42,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   display: flex;
   flex-direction: column;
   background: var(--color-ground);
@@ -81,6 +82,17 @@ a {
   flex: none;
   vertical-align: middle;
   image-rendering: pixelated;
+}
+
+/* The "go there" cue on a tile, a panel title or a link: a Lucide chevron-right that follows the text colour. */
+.chevron-icon {
+  --chevron-size: 16px;
+
+  display: inline-block;
+  flex: none;
+  width: var(--chevron-size);
+  height: var(--chevron-size);
+  vertical-align: middle;
 }
 
 /* A rank's insignia, exported at two CSS px per art pixel; `--fine` draws

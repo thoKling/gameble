@@ -17,7 +17,7 @@
 
   <%= render "pages/showcase", card: @showcase, bank: @bank %>
   <div class="hub__aside">
-    <%= render "pages/grand_inventory_panel", inventory: @grand_inventory %>
+    <%= render "pages/brotherhood_panel", inventory: @grand_inventory, members: @brotherhood_members, post: @post %>
     <%= render "pages/goal", goal: @goal, reward: @goal_reward, bank: @bank %>
     <%= render "pages/daily_booster", bank: @bank, primary: @showcase.present? if @bank[:bonus_collectable] || @bank[:bonus_collected] %>
     <% if @market_pulse %><%= render "pages/market_panel", pulse: @market_pulse, outbid: shell_outbid_count %><% end %>
@@ -26,6 +26,10 @@
       <%= render "shell/live_strip", items: @live_strip, title: t(".live.title"), id: "hub-live", stacked: true, subscribe: false,
             open_label: t(".live.open"), title_class: "hub-section-title" %>
     </div>
+  </div>
+
+  <div class="hub__pixel">
+    <%= render "daily_pixels/entry", frame: @daily_pixel_frame, game: @daily_pixel_game %>
   </div>
 
   <%= render "pages/goals_in_progress", goals: @goals if @goals.any? %>

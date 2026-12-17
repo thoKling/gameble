@@ -36,6 +36,7 @@ const MARKUP = `
       <ul id="set-apart-lines" data-entrust-recap-target="setApartLines"></ul>
       <p id="set-apart-more" data-entrust-recap-target="setApartMore" hidden></p>
     </div>
+    <template data-entrust-recap-target="rareTitleTemplate"><span class="entrust-recap__rare-title"></span></template>
     <template data-entrust-recap-target="setApartTemplate">
       <li><span class="entrust-recap__set-apart-name"></span><span class="entrust-recap__set-apart-seekers"></span></li>
     </template>
@@ -74,6 +75,7 @@ const view = (over: Partial<RecapView> = {}): RecapView => ({
   full: false,
   over: null,
   rare: null,
+  rareTones: [],
   more: null,
   label: "Entrust 2 copies",
   disabled: false,
@@ -179,6 +181,22 @@ describe("the submit button", () => {
   it("is described by the not-given-back sentence alone", () => {
     recap.render(view())
     expect(described()).toBe("not-returned")
+  })
+
+  it("wraps each rarity word of the warning in a span of that rarity, the sentence unchanged", () => {
+    const rareTones = [
+      { rarity: "rare", name: "Rare" },
+      { rarity: "epic", name: "Epic" },
+    ]
+    recap.render(view({ rare: "Warning: Rare, Epic", rareTones }))
+    const note = document.getElementById("rare-note")!
+    expect(note.textContent).toBe("Warning: Rare, Epic")
+    expect(
+      [...note.querySelectorAll<HTMLElement>("span")].map((span) => [span.textContent, span.dataset.rarity]),
+    ).toEqual([
+      ["Rare", "rare"],
+      ["Epic", "epic"],
+    ])
   })
 
   it("gains the Rare-or-better note while it is shown and loses it after", () => {

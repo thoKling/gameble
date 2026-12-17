@@ -244,3 +244,12 @@
     grid-column: 1 / -1;
   }
 }
+
+.market-rows:not(:has(.market-rows__list > *, .market-rows__empty)),
+.market-rows__list:not(:has(> *)) {
+  display: none;
+}
+
+.market-rows__count {
+  color: var(--color-text-max);
+}

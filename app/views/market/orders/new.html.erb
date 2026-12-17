@@ -4,7 +4,7 @@
 <% content_for :screen_title, t(".heading") %>
 <% content_for :back_button, true %>
 <% content_for :phone_back do %><%= phone_back_link back_label, back_path, data: order_back_data(@from) %><% end %>
-<%= tag.section class: "order-form page page--regular", aria: { labelledby: "order-form-heading" }, data: { controller: "purchase-dialog" } do %>
+<%= tag.section class: "order-form page page--regular", aria: { labelledby: "order-form-heading" }, data: { controller: "purchase-dialog next-page", action: "focusout->next-page#focusLeft" } do %>
   <% chain_line = flash[:order_chain] %>
   <% if chain_line %>
     <p id="order-chain-result" class="order-form__chain"><%= chain_line %></p>
@@ -16,14 +16,23 @@
   <% end %>
   <% if @suspended %><%= render "market/suspended_banner" %><% end %>
   <div class="order-form__columns">
-    <%= render "available", card:, listings: @listings, archive_offers: @archive_offers, buyable: @buyable %>
+    <div class="order-form__side">
+      <div class="order-form__card"><%= render CardComponent.new(card:, size: :l) %></div>
+      <%= render "available", card:, listings: @shown_listings, pagy: @listing_pagy, archive_offers: @archive_offers, buyable: @buyable, caps: @caps %>
+    </div>
     <%= render PanelComponent.new(tag: :section, class: "order-form__panel", aria: { labelledby: "order-form-yours" }) do %>
-      <h2 id="order-form-yours" class="order-form__kicker"><%= t(".yours") %></h2>
-      <p class="order-form__lead"><%= t(".all_editions", card: card.title) %></p>
-      <% if @running %>
-        <%= render "running", order: @running, card:, refused: @refusal_code.present? %>
-      <% else %>
+      <h2 id="order-form-yours" class="order-form__kicker kicker"><%= t(".yours") %></h2>
+      <% if @orderable %>
+        <p class="order-form__lead"><%= t(".all_editions", card: card.title) %></p>
         <%= render "form", card: %>
+      <% else %>
+        <p class="order-form__lead"><%= t(".not_sold", card: card.title) %></p>
+        <% if @running %>
+          <%= render ButtonComponent.new(variant: :secondary, opens: order_cancel_dialog_id(@running.token), aria_label: t("market.my_orders.cancel_name", card: card.title)) do %>
+            <%= t("market.my_orders.cancel") %>
+          <% end %>
+          <%= render "market/order_cancellations/dialog", token: @running.token, price: @running.price, card_title: card.title %>
+        <% end %>
       <% end %>
     <% end %>
   </div>

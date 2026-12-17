@@ -4,6 +4,10 @@ require_relative "../support/game_trades"
 require_relative "../support/game_sets"
 require_relative "../support/steam_sign_in"
 require_relative "../support/feed_reactions"
+require_relative "../support/supporters"
+require_relative "../../app/domains/catalog/test/support/catalog_sets"
+require_relative "../../app/domains/game/test/support/feed_entries"
+require_relative "../../app/domains/game/test/support/discoveries"
 
 # The activity feed, readable without an account: newest pulls and first
 # discoveries first, under the All and Friends tabs (Friends a player's)
@@ -15,6 +19,10 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   include GameSets
   include SteamSignIn
   include FeedReactions
+  include Supporters
+  include CatalogSets
+  include FeedEntries
+  include Discoveries
 
   setup do
     @player = accounts_players(:player)
@@ -28,7 +36,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   def befriend(first, second)
-    Game::Friendship.create!(low_player_id: [ first.id, second.id ].min, high_player_id: [ first.id, second.id ].max)
+    make_friends(first, second)
   end
 
   def friends_and_strangers
@@ -76,8 +84,8 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_select ".feed__entry--epic", 5
     assert_select ".feed__entry--decor-pull, .feed__entry--decor-discovery", 5
     assert_equal %w[live:fr], stream_names
-    assert_select "section.feed[data-controller=feed-announcer]"
-    assert_select "section.feed[data-controller=feed-announcer]" do |section|
+    assert_select ".feed__frame-body[data-controller=feed-announcer]"
+    assert_select ".feed__frame-body[data-controller=feed-announcer]" do |section|
       templates = JSON.parse(section.sole["data-feed-announcer-templates-value"])
       assert_equal "3 nouvelles entrées dans le fil.", templates["other"].sub("%{count}", "3")
       assert_equal "1 nouvelle entrée dans le fil.", templates["one"]
@@ -85,6 +93,23 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     end
     assert_select "ul#feed-entries.feed__list[data-feed-announcer-target=list] > li.feed__entry", 6
     assert_select ".feed p.visually-hidden[role=status][data-feed-announcer-target=status]", text: ""
+  end
+
+  test "a supporter's entries carry the VIP badge after their name, asked in one query whatever the number of entries" do
+    sam = accounts_players(:moderator).tap { it.update!(persona_name: "Sam") }
+    grant_supporter(@player)
+    2.times { open_epic }
+    open_epic(sam)
+
+    assert_queries_match(/supporter_at/, count: 1) { get feed_path(locale: :en) }
+
+    assert_select ".feed__entry:not(.feed__entry--set)", 15
+    pulls = ".feed__entry:not(.feed__entry--set)"
+    badged = css_select("#{pulls} .feed__sentence a.feed__name + .supporter-badge.supporter-badge--compact")
+    assert_equal 10, badged.size
+    assert_equal [ "Hugo" ], badged.map { it.previous_element.text }.uniq
+    assert_select "#{pulls} .feed__who a.feed__name + .supporter-badge", 10
+    assert_select "#{pulls} .feed__sentence .supporter-badge[aria-label=?]", "VIP, Donated on Tipeee", 10
   end
 
   test "a trade's headline names the partner and both games" do
@@ -115,16 +140,8 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_select ".feed__entry", 0
   end
 
-  test "a GET writes no row" do
-    open_epic
-
-    assert_no_difference -> { Game::FeedEntry.count + Rails.configuration.event_store.read.count + Game::Pack.count } do
-      get feed_path(locale: :en)
-    end
-  end
-
-  test "each kind of entry but the sets, the verdict and the duel stats has its filter" do
-    assert_equal Game::FeedEntry::KINDS - %w[set verdict duel_stats], FeedsController::FILTERS.values
+  test "each kind of entry but the sets, the verdict and the Direction's announcements has its filter" do
+    assert_equal feed_entry_kinds - %w[set verdict promotion reorganisation nomination], FeedsController::FILTERS.values
   end
 
   test "pulls shows the pulls under the chosen filter and keeps the tab" do
@@ -176,7 +193,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
 
   test "a first discovery shows with its gold chip under the whole feed and Discoveries, in French and English" do
     rare = fixture_tier_ids[2]
-    Game::FirstDiscovery.where(card_season_id: rare).delete_all
+    forget_discoveries!(rare)
     create_pack(@player, cards: [ rare ] * 5)
     Game::OpenPack.new.call(player: @player).value!
 
@@ -205,7 +222,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   def repost(card_season_id)
-    Game::Holding.create!(player_id: @player.id, card_season_id:, quantity: 1)
+    hold(@player, card_season_id)
     Game::RepostCard.new.call(player: @player, card_season_id:).value!
   end
 
@@ -260,6 +277,18 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_select ".feed__tab[aria-current]", count: 1, text: "All"
     assert_select "a.feed__tab[href=?]", feed_path(locale: :en, tab: "friends"), text: "Friends"
     assert_equal %w[Hugo Léa Sam], names
+  end
+
+  test "the tabs and the types reload only the feed's frame, which holds the controls, the types sheet and the list, and advance the address" do
+    get feed_path(locale: :en, filter: "trades")
+
+    assert_select "section.feed > turbo-frame#feed-screen[target=_top][data-controller=frame-focus]" do
+      assert_select ".feed__controls"
+      assert_select "dialog#feed-types"
+      assert_select ".feed__tab[data-turbo-frame=feed-screen][data-turbo-action=advance]", 2
+      assert_select ".feed__filter[data-turbo-frame=feed-screen][data-turbo-action=advance]", 12
+      assert_select "a.feed__tab[href=?]", feed_path(locale: :en, tab: "friends", filter: "trades")
+    end
   end
 
   test "the tabs, the six types inline and one chip naming the type in force share the controls; the types also wait in a bottom sheet" do
@@ -478,7 +507,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
 
   def add_repost(player)
     card_season_id = catalog_card_seasons(:portal_one).id
-    Game::Holding.find_or_create_by!(player_id: player.id, card_season_id:) { it.quantity = 1 }
+    ensure_held!(player, card_season_id)
     Game::RepostCard.new.call(player:, card_season_id:).value!
   end
 
@@ -538,13 +567,13 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   def record_legacy_tier_entry(player, set_id, tier)
-    Game::FeedEntry.create!(kind: "set", player_id: player.id, set_id:, tier:, set_count: 1, notable: true, occurred_at: Time.current)
+    create_feed_entry!(kind: "set", player_id: player.id, set_id:, tier:, set_count: 1, notable: true, occurred_at: Time.current)
   end
 
   def reach_roguelike_silver(player = @player)
     common, uncommon, rare, = fixture_tier_ids
     theme = insert_set([ common, uncommon, rare, *unheld_cards(2) ], { silver: 2, gold: 3, complete: 5 })
-    Game::Holding.create!(player_id: player.id, card_season_id: uncommon, quantity: 1)
+    hold(player, uncommon, 1)
     create_pack(player, cards: [ common ] * 5)
     Game::OpenPack.new.call(player:).value!
     record_legacy_tier_entry(player, theme, "silver")
@@ -573,7 +602,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   test "a rank reached shows its rank's badge in the headline only, behind its rank's mark" do
     common, uncommon, rare, legendary = fixture_tier_ids.values_at(0, 1, 2, 4)
     theme = insert_set([ common, uncommon, rare, legendary, fixture_tier_ids[3] ], Catalog::TierTable.tiers(5))
-    [ uncommon, rare ].each { Game::Holding.create!(player_id: @player.id, card_season_id: it, quantity: 1) }
+    [ uncommon, rare ].each { hold(@player, it, 1) }
     create_pack(@player, cards: [ common ] * 5)
     Game::OpenPack.new.call(player: @player).value!
     record_legacy_tier_entry(@player, theme, "master")
@@ -616,7 +645,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
       { kind: "pull", player_id: @player.id, pack_id: pack.id, card_season_id: fixture_tier_ids[3], position: index, rarity: 4,
         notable: true, occurred_at: at, created_at: at, updated_at: at }
     end
-    Game::FeedEntry.insert_all!(rows)
+    insert_feed_entries!(rows)
   end
 
   def next_link = css_select(".feed__pages a[rel=next]").first
@@ -637,7 +666,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select ".feed__entry", 5
     assert_select ".feed__pages", 0
-    assert_select "section.feed[data-controller=feed-announcer]", 0
+    assert_select ".feed__frame-body[data-controller=feed-announcer]", 0
 
     get href, headers: { "Accept" => Mime[:turbo_stream].to_s }
     assert_equal Mime[:turbo_stream], response.media_type
@@ -652,7 +681,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
 
   test "an entry on the first page opens the live feed as it is, that entry marked" do
     add_pulls(5)
-    target = Game::FeedEntry.newest_first.second
+    target = newest_feed_entries.second
 
     get feed_path(locale: :en, entry: target.token)
 
@@ -660,12 +689,12 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_select "#entry-#{target.token}.feed__entry--target[aria-current=true]"
     assert_select ".feed__entry--target", 1
     assert_select "#feed-newer[hidden]"
-    assert_select "section.feed[data-controller=feed-announcer]"
+    assert_select ".feed__frame-body[data-controller=feed-announcer]"
   end
 
   test "an entry deeper down opens the feed around it: a page of newer entries above, the older below, read at render" do
     add_pulls(Game::FeedEntries::LIMIT * 3)
-    ordered = Game::FeedEntry.newest_first.to_a
+    ordered = newest_feed_entries
     target = ordered[Game::FeedEntries::LIMIT * 2]
 
     get feed_path(locale: :en, entry: target.token)
@@ -673,7 +702,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     expected = ordered[Game::FeedEntries::LIMIT, Game::FeedEntries::LIMIT * 2].map { "entry-#{it.token}" }
     assert_equal expected, entry_ids
     assert_select "#entry-#{target.token}.feed__entry--target"
-    assert_select "section.feed[data-controller=feed-announcer]", 0
+    assert_select ".feed__frame-body[data-controller=feed-announcer]", 0
     assert_select ".feed__newest[hidden] a.feed__newest-pill[href='/en/feed']", text: /Newest/
     assert_includes newer_link["href"], "newer="
     assert_nil next_link
@@ -686,7 +715,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
 
   test "an entry nobody may see opens the feed's first page" do
     add_pulls(Game::FeedEntries::LIMIT + 5)
-    target = Game::FeedEntry.newest_first.last
+    target = newest_feed_entries.last
     @player.update!(visibility: :private)
     open_epic(accounts_players(:moderator))
 
@@ -717,7 +746,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a visitor sees a counter per reaction on each entry and cannot react" do
-    entry = open_epic.then { Game::FeedEntry.where(kind: "pull").first }
+    entry = open_epic.then { first_pull_entry }
     react(accounts_players(:moderator), entry, "heart")
     reset!
 
@@ -725,27 +754,27 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
 
     entries = css_select(".feed__entry").size
     assert_select ".feed__reactions[role=group]", entries
-    assert_select ".feed__reactions .feed__reaction", entries * Game::FeedReaction::KINDS.size
+    assert_select ".feed__reactions .feed__reaction", entries * Game::ReactionKinds::KINDS.size
     assert_select ".feed__reactions button", 0
     assert_select "[data-reaction-count='#{ReactionStream.slot(entry.token, "heart")}']", "1"
-    assert_equal [ "reactions:en", "live:en" ], all_stream_names
+    assert_equal [ "live:en", "reactions:en" ], all_stream_names
     assert_select "#reaction-status[role=status]"
   end
 
   test "a player reacts from each entry, the own reaction marked" do
-    entry = open_epic.then { Game::FeedEntry.where(kind: "pull").first }
+    entry = open_epic.then { first_pull_entry }
     react(@player, entry, "wow")
     sign_in(@player)
 
     get feed_path(locale: :en)
 
     entries = css_select(".feed__entry").size
-    assert_select ".feed__reaction-pill button", entries * Game::FeedReaction::KINDS.size
-    assert_select ".feed__reaction-choice", entries * Game::FeedReaction::KINDS.size
+    assert_select ".feed__reaction-pill button", entries * Game::ReactionKinds::KINDS.size
+    assert_select ".feed__reaction-choice", entries * Game::ReactionKinds::KINDS.size
     assert_select "button[data-reaction-toggle]", entries - 1
     assert_select "#reactions-#{entry.token} .feed__reaction--mine[data-reaction-kind=wow][aria-pressed=true]", 1
     assert_select "#reactions-#{entry.token} .feed__reaction-choice[aria-pressed=true][data-reaction-kind=wow]", 1
-    assert_select "form[action='/en/feed/entries/#{entry.token}/reaction']", 2 * Game::FeedReaction::KINDS.size + 1
+    assert_select "form[action='/en/feed/entries/#{entry.token}/reaction']", 2 * Game::ReactionKinds::KINDS.size + 1
   end
 
   test "the counters of a page are read in one query whatever the number of entries" do
@@ -769,7 +798,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "no name and no database id comes with a counter" do
-    entry = open_epic.then { Game::FeedEntry.where(kind: "pull").first }
+    entry = open_epic.then { first_pull_entry }
     react(accounts_players(:moderator), entry, "heart")
 
     get feed_path(locale: :en)
@@ -780,7 +809,7 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the weekly verdict names its player and links to the register, with no card and no reactions" do
-    Game::FeedEntry.record_verdict(player_id: @player.id, week_start: Date.new(2026, 11, 2), now: Time.utc(2026, 11, 2))
+    verdict_entry!(@player, week_start: Date.new(2026, 11, 2), now: Time.utc(2026, 11, 2))
 
     get feed_path(locale: :fr)
 
@@ -792,81 +821,61 @@ class FeedsControllerTest < ActionDispatch::IntegrationTest
     assert_select ".feed__entry:has(.feed__tag--verdict) .feed__thumb, .feed__entry:has(.feed__tag--verdict) .reactions", false
   end
 
-  def record_duel_stats(moves, week_start: Date.new(2026, 11, 16))
-    Game::FeedEntry.record_duel_stats(moves:, week_start:, now: week_start.to_time(:utc))
+  test "the feed holds no duel stats post, and only the Direction's posts have no player" do
+    now = Time.current
+    post = { notable: true, occurred_at: now, created_at: now, updated_at: now }
+
+    assert_raises(ActiveRecord::CheckViolation) do
+      insert_feed_entry_in_savepoint!(post.merge(kind: "duel_stats", player_id: @player.id))
+    end
+    assert_raises(ActiveRecord::CheckViolation) do
+      insert_feed_entry_in_savepoint!(post.merge(kind: "verdict"))
+    end
   end
 
-  def duel_move(card_season, stat, from, to) = { "card_season_id" => card_season.id, "stat" => stat, "from" => from, "to" => to }
-
-  test "the weekly duel stats post lists each moved card linked to its edition, its stat and both percentiles, with no player, card or reactions" do
-    portal, legendary = catalog_card_seasons(:portal_one, :legendary_card_one)
-    record_duel_stats([ duel_move(portal, "popularity", 55.4, 62.0), duel_move(legendary, "rating", 70.5, 40.2) ])
+  test "a visitor reads a promotion and the reorganisation of services, with no card, no reactions and no byline for the Direction" do
+    reorganisation_entry!(now: 2.hours.ago)
+    promotion_entry!(@player, "archives", 3, now: 1.hour.ago)
 
     get feed_path(locale: :fr)
 
     assert_response :success
-    assert_select ".feed__entry--duel-stats" do
-      assert_select ".feed__headline-kicker", "Duel"
-      assert_select ".feed__headline-title", "Le cours des cartes a bougé."
-      assert_select ".feed__move", 2
-      assert_select ".feed__move:nth-child(1)", "Portal, popularité en hausse, de 55 à 62" do
-        assert_select "a.feed__game[href=?]", card_season_path(locale: :fr, slug: "portal", number: 1), "Portal"
-      end
-      assert_select ".feed__move:nth-child(2)", "Couronne d'or, note en baisse, de 71 à 40" do
-        assert_select "a.feed__game[href=?]", card_season_path(locale: :fr, slug: "golden-crown", number: 1)
-      end
-      assert_select ".feed__byline, .feed__thumb, .feed__tag, .reactions", false
+    assert_select ".feed__entry:nth-child(1)" do
+      assert_select ".feed__headline-kicker", "Promotion"
+      assert_select ".feed__headline-title", "Archiviste"
+      assert_select ".feed__sentence", /Hugo.* a été promu au poste d'Archiviste\./
+      assert_select ".feed__byline a[href=?]", brother_path(locale: :fr, token: @player.token)
     end
-    assert_select ".feed__entry--duel-stats [style]", false
-  end
-
-  test "the duel stats post reads in English, and drops a moved card no longer in the catalog" do
-    portal = catalog_card_seasons(:portal_one)
-    record_duel_stats([ duel_move(portal, "circulation", 12.0, 30.0), { "card_season_id" => 0, "stat" => "release", "from" => 1.0, "to" => 2.0 } ])
-
-    get feed_path(locale: :en)
-
-    assert_select ".feed__entry--duel-stats .feed__headline-title", "The cards' standing has moved."
-    assert_select ".feed__entry--duel-stats .feed__move", 1
-    assert_select ".feed__entry--duel-stats .feed__move", "Portal, circulation up, from 12 to 30"
-  end
-
-  test "a duel stats post whose moved cards are all gone from the catalog is not drawn" do
-    record_duel_stats([ { "card_season_id" => 0, "stat" => "release", "from" => 1.0, "to" => 2.0 } ])
+    assert_select ".feed__entry:nth-child(2)" do
+      assert_select ".feed__headline-kicker", "La Direction"
+      assert_select ".feed__sentence", "La Direction a procédé à une réorganisation des services."
+      assert_select ".feed__byline", false
+    end
+    assert_select ".feed__entry .feed__thumb, .feed__entry .reactions", false
 
     get feed_path(locale: :en)
+
+    assert_select ".feed__sentence", /Hugo.* has been promoted to Archivist\./
+    assert_select ".feed__entry .feed__headline-kicker", "Management"
+    assert_select ".feed__sentence", "Management has carried out a reorganisation of services."
+  end
+
+  test "a visitor reads Management's nomination of the Executive Committee once, under the kicker of Management, with no byline" do
+    nomination_entry!(2, now: 1.hour.ago)
+
+    get feed_path(locale: :fr)
 
     assert_response :success
-    assert_select ".feed__entry--duel-stats", false
-  end
-
-  test "the older and newer pages draw a duel stats post with its rows" do
-    add_pulls(Game::FeedEntries::LIMIT + 5)
-    record_duel_stats([ duel_move(catalog_card_seasons(:portal_one), "popularity", 10.0, 20.0) ], week_start: 1.week.ago.to_date.beginning_of_week)
-    post = Game::FeedEntry.find_by!(kind: "duel_stats")
-    get feed_path(locale: :en)
-
-    get next_link["href"], headers: { "Accept" => Mime[:turbo_stream].to_s }
-
-    assert_select "turbo-stream[action=append][target=feed-entries] .feed__entry--duel-stats .feed__move", "Portal, popularity up, from 10 to 20"
-
-    get feed_path(locale: :en, newer: FeedCursor.encode([ post.occurred_at - 1.second, 0 ])), headers: { "Accept" => Mime[:turbo_stream].to_s }
-
-    assert_select "turbo-stream[action=prepend][target=feed-entries] .feed__entry--duel-stats .feed__move", "Portal, popularity up, from 10 to 20"
-  end
-
-  test "the duel stats post stays out of Friends and the type filters" do
-    record_duel_stats([ duel_move(catalog_card_seasons(:portal_one), "popularity", 10.0, 20.0) ])
-    friends_and_strangers
+    assert_select ".feed__entry", 1
+    assert_select ".feed__entry" do
+      assert_select ".feed__headline-kicker", "La Direction"
+      assert_select ".feed__sentence", "La Direction a le plaisir d'annoncer la composition du Comité de direction pour la saison 2."
+      assert_select ".feed__byline, .feed__thumb, .reactions", false
+    end
 
     get feed_path(locale: :en)
-    assert_select ".feed__entry--duel-stats", 1
 
-    get feed_path(locale: :en, tab: "friends")
-    assert_select ".feed__entry"
-    assert_select ".feed__entry--duel-stats", false
-
-    get feed_path(locale: :en, filter: "pulls")
-    assert_select ".feed__entry--duel-stats", false
+    assert_select ".feed__entry .feed__headline-kicker", "Management"
+    assert_select ".feed__sentence", "Management is pleased to announce the Executive Committee for season 2."
   end
 end

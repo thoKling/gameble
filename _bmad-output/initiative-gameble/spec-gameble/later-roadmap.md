@@ -27,19 +27,18 @@ The market and its economy are now CAP-29 to CAP-38 of the spec, with their rule
 - **Steam library bonuses:** bonuses on the cards of games a player owns, from playtime and achievements. They are bonuses only; the library never grants a card. Steam shares a player's library only when their profile's game details are public; the Steam library set (CAP-27, release 1.1.0) reads it first.
 - **Library info on a shared card:** show the owner's Steam library info when they own the game.
 - **Live trades:** both players at the trade board at the same time.
-- **Trade discussion:** a free-text discussion between the two players on a trade, raised while forging the open trade request (2026-10-15); to be forged on its own. Player-written text needs reports, hiding and back-office reading (CAP-15), export and erasure with the account (CAP-14), bans, private profiles, an unread badge, live delivery and rate limits.
+- **Chats beyond trades:** squad discussions and a squad's shared goal (set aside by the social forge, 2026-12-02), then other chats, built on the trade thread (CAP-57). A closed group of 5 can lean on reports and removal by the leader; whether each message is checked by Claude is open.
+- **Rare crest pieces:** crest pieces reserved for squads with many war wins (CAP-55).
 - **Card marks:** favourite, to trade, personal categories.
 - **Brotherhood sets (author, 2026-10-30):** a community page where players publish custom sets (CAP-27) and others add them to their own library; custom sets and goals on them then show on profiles. Player-written set names need reports, hiding and back-office reading (CAP-15), export and erasure with the account (CAP-14), and bans. To be refined.
 - **Trade suggestions beyond friends (#64):** suggestions among other players willing to trade, with privacy controls.
 - **Secret achievements (#66):** achievements whose title and condition stay hidden until earned, some opening hidden branches, explored once active goals (CAP-28) ship; sensitive ones private by default.
 - **Targeted capsules (#64):** capsules aimed at a goal, to explore in their own issue.
 - **Feed reactions:** reacting to or commenting on a friend's pull or repost.
-- **Knowledge battles** (parked idea, unscheduled; detail in the brief addendum): three-round matches on themes drawn from Steam data, played with cards picked from a random hand. Release 1.4's Top Trump duel (CAP-41) already plays on Steam data with decks; a themed round could become a duel variant. Card stakes stay out (spec non-goals).
-- **Daily Pixel (#62):** a daily solo puzzle, guessing a game from a pixelated cover that sharpens with each wrong answer, rewarded with a themed capsule. It needs no deck; planned after release 1.4.
-- **Living duel stats:** stats drawn from the Brotherhood's activity (entrusted copies, reactions and reposts, custom-set picks, trades, a card's duel win rate) were too sparse on 2026-11-14 (36 players). Remeasure at each new catalog season; a dense enough one may replace a Steam stat (`duel-rules.md`).
-- **Ranked and deferred duels (CAP-43, `duel-rules.md`):** after the duels alpha: deferred duels with a deadline per move come with the beta; then a ranked queue among non-friends with an Elo rating.
-- **Duel extras:** decks shown on the profile, more than two players at once (#352). The solo practice duel is CAP-50.
-- **Duel rewards (built, withheld during the alpha):** the first-win duel capsule, the ten duel achievements and the Duelliste back return with the duels beta (author, 2026-11-20).
+- **Knowledge battles** (parked idea, unscheduled; detail in the brief addendum): three-round matches on themes drawn from Steam data, played with cards picked from a random hand. The duel (CAP-41) already plays on Steam data with decks; a themed round could become a duel variant.
+- **Themed Daily Pixel capsule (#62):** the Pixel capsule (CAP-60) drawn from the answer game's main theme instead of the whole pool, as issue 62 proposed; dropped from the first version to keep the draw simple.
+- **Ranked duels (CAP-43, `duel-rules.md`):** parked until the player count can fill a queue: a ranked queue among non-friends with an Elo rating, on the same duel rules.
+- **Duel extras:** decks shown on the profile, more than two players at once (#352). Parked by the casual duel brainstorm (2026-11-30): a comeback gauge, only if the duel turns out too simple; a flash duel (one card each, one shot, about 10 seconds); arenas. The solo practice duel is CAP-50.
 - **Past-season capsules for PiCoins (author, 2026-11-19):** "a very good idea", to forge on its own; it touches season carryover, and its price must exceed the contents' entrustment value.
 - **Delisted games:** manual curation, since the store API returns little for them.
 - **Native apps:** App Store and Play Store. Store review may object to third-party art and random rewards, and iOS sign-in rules may apply. Reassess then.

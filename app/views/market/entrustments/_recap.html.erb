@@ -1,6 +1,6 @@
 <%= render PanelComponent.new(tag: :aside, class: "entrust-recap dock", aria: { labelledby: "entrust-recap-heading" },
       data: { entrust_recap_target: "aside" }) do %>
-  <h2 id="entrust-recap-heading" class="entrust-recap__heading"><%= t("market.entrustments.new.recap") %></h2>
+  <h2 id="entrust-recap-heading" class="entrust-recap__heading kicker"><%= t("market.entrustments.new.recap") %></h2>
   <div class="entrust-recap__total">
     <span class="entrust-recap__total-label"><%= t("market.entrustments.new.receive") %></span>
     <%= render PicoinAmountComponent.new(amount: 0, size: :large, data: { entrust_recap_target: "total" }) %>
@@ -28,7 +28,6 @@
     <p class="entrust-recap__set-apart-heading" data-entrust-recap-target="setApartHeading"></p>
     <ul class="entrust-recap__set-apart-lines" data-entrust-recap-target="setApartLines"></ul>
     <p class="entrust-recap__more" data-entrust-recap-target="setApartMore" hidden></p>
-    <p class="entrust-recap__set-apart-sentence"><%= t("market.entrustments.new.set_apart_sentence") %></p>
   </div>
   <p class="visually-hidden" role="status" aria-live="polite" data-entrust-recap-target="status"></p>
   <template data-entrust-recap-target="lineTemplate">
@@ -37,6 +36,7 @@
   <template data-entrust-recap-target="stepperTemplate">
     <div class="entrust-recap__stepper"><%= render "trades/stepper", controller: "entrust-recap", stepper: entrust_line_stepper %></div>
   </template>
+  <template data-entrust-recap-target="rareTitleTemplate"><span class="entrust-recap__rare-title"></span></template>
   <template data-entrust-recap-target="setApartTemplate">
     <li class="entrust-recap__set-apart-line"><span class="entrust-recap__set-apart-name"></span><span class="entrust-recap__set-apart-seekers"></span></li>
   </template>

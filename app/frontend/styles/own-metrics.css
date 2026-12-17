@@ -1,0 +1,199 @@
+/* ---- Metrics: the post tile, the career track and, for the owner, the
+   conditions of the next grade as gauges ---- */
+
+.own-metrics {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.own-metrics__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.own-metrics__kicker {
+  margin: 0;
+  color: var(--color-accent);
+  font: var(--font-kicker);
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+}
+
+.own-metrics__fresh {
+  color: var(--color-muted);
+  font: var(--font-label);
+  letter-spacing: var(--tracking-label);
+}
+
+.own-metrics__track {
+  display: flex;
+  margin: var(--space-5) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.own-metrics__step {
+  position: relative;
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  gap: var(--space-3);
+}
+
+.own-metrics__step + .own-metrics__step::before {
+  content: "";
+  position: absolute;
+  top: var(--space-4);
+  right: 50%;
+  left: -50%;
+  border-top: var(--space-1) solid var(--color-line);
+}
+
+.own-metrics__gem {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: var(--space-2) 0;
+  border: var(--space-1) solid var(--color-line);
+  background: var(--color-panel-raised);
+  transform: rotate(45deg);
+}
+
+.own-metrics__step--reached .own-metrics__gem {
+  border-color: var(--color-accent);
+  background: var(--color-line);
+}
+
+.own-metrics__step--current .own-metrics__gem {
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+  box-shadow: 0 0 0 var(--space-2) var(--color-line-soft);
+}
+
+.own-metrics__step--seat .own-metrics__gem {
+  border: var(--space-1) dashed var(--color-gold);
+  background: transparent;
+}
+
+.own-metrics__step--seat_held .own-metrics__gem {
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+}
+
+.own-metrics__step-label {
+  color: var(--color-muted);
+  font: var(--font-label);
+}
+
+.own-metrics__step--current .own-metrics__step-label,
+.own-metrics__step--seat_held .own-metrics__step-label {
+  color: var(--color-gold);
+}
+
+.own-metrics__note {
+  margin: 0;
+  color: var(--color-muted);
+  font: var(--font-body);
+}
+
+.own-metrics .org-place__figures {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.own-metrics__next {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.own-metrics__count {
+  color: var(--color-muted);
+  font: var(--font-label);
+  letter-spacing: var(--tracking-label);
+}
+
+.own-metrics__conditions {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.own-metrics__condition {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 5rem 9rem;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  color: var(--color-text);
+  font: var(--font-body-small);
+}
+
+.own-metrics__condition-figure {
+  color: var(--color-text-bright);
+  text-align: end;
+}
+
+.own-metrics__status {
+  color: var(--color-muted);
+}
+
+.own-metrics__condition--met .own-metrics__status {
+  color: var(--color-lime);
+}
+
+.own-metrics__condition--met .own-metrics__status::before {
+  content: "\2713" / "";
+  margin-inline-end: var(--space-2);
+}
+
+.own-metrics__gauge {
+  display: block;
+  width: 100%;
+  height: var(--space-3);
+}
+
+.own-metrics__gauge-track {
+  fill: var(--color-line-soft);
+}
+
+.own-metrics__gauge-fill {
+  fill: var(--color-accent);
+}
+
+.own-metrics__condition--met .own-metrics__gauge-fill {
+  fill: var(--color-lime);
+}
+
+@media (max-width: 719px) {
+  .own-metrics {
+    gap: var(--space-6);
+  }
+
+  .own-metrics__condition {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .own-metrics__gauge {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .own-metrics__condition-figure {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .own-metrics__status {
+    grid-column: 1 / -1;
+  }
+
+  .own-metrics__kicker {
+    font: var(--font-kicker-phone);
+    letter-spacing: var(--tracking-kicker-phone);
+  }
+}

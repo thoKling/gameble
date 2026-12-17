@@ -4,6 +4,13 @@ require_relative "../support/steam_sign_in"
 require_relative "../support/holdings"
 require_relative "../support/custom_sets"
 require_relative "../support/game_sets"
+require_relative "../support/trade_picker_index"
+require_relative "../../app/domains/catalog/test/support/catalog_sets"
+require_relative "../../app/domains/accounts/test/support/player_records"
+require_relative "../../app/domains/game/test/support/game_trades"
+require_relative "../../app/domains/catalog/test/support/card_seasons"
+require_relative "../../app/domains/catalog/test/support/season_records"
+require_relative "../../app/domains/game/test/support/goals"
 
 class TradesControllerTest < ActionDispatch::IntegrationTest
   include Holdings
@@ -11,6 +18,13 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   include GameSets
   include CountingRateLimit
   include SteamSignIn
+  include TradePickerIndex
+  include CatalogSets
+  include PlayerRecords
+  include GameTrades
+  include CardSeasons
+  include SeasonRecords
+  include Goals
 
   def sign_in_origin = "/fr"
 
@@ -31,14 +45,11 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     hold(@carol, @depths, 1)
   end
 
-  def befriend(first, second)
-    low, high = [ first.id, second.id ].minmax
-    Game::Friendship.create!(low_player_id: low, high_player_id: high)
-  end
+  def befriend(first, second) = make_friends(first, second)
 
-  def holding(player, card_season_id) = Game::Holding.find_by(player_id: player.id, card_season_id:)
+  def holding(player, card_season_id) = holding_of(player, card_season_id)
 
-  def revision(trade) = { revision: Game::Trade.find(trade.id).revision }
+  def revision(trade) = { revision: trade_revision(trade.id) }
 
   def propose(player, recipient, offer:, request:)
     Game::ProposeTrade.new.call(player:, recipient:, offer:, request:).value!
@@ -85,7 +96,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert Game::DeclineTrade.new.call(player: @bob, trade_id: trade.id, revision: revision(trade)[:revision]).success?
     sign_in @alice
 
-    assert_no_difference -> { Game::TradeView.count + Rails.configuration.event_store.read.count } do
+    assert_no_difference -> { trade_view_count + Rails.configuration.event_store.read.count } do
       get trade_path(token: trade.token, locale: :en)
     end
 
@@ -108,6 +119,28 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     Game::DeclineTrade.new.call(player: @alice, trade_id: waiting.id, revision: revision(waiting)[:revision])
     get trade_path(token: waiting.token, locale: :en)
     assert_select "[data-controller=beacon]", 0
+  end
+
+  test "a row loads its board into the board's frame beside the list, advancing the address; the board's own actions leave the frame" do
+    travel_to Time.utc(2026, 6, 1, 12)
+    trade = from_lea
+    propose(@carol, @alice, offer: { @depths => 1 }, request: { @portal => 1 })
+    sign_in @alice
+
+    get trades_path(locale: :en)
+
+    assert_select "section.trades--list[data-controller~=trade-rows][data-action~='turbo:frame-load->trade-rows#boardShown']"
+    assert_select "nav.trades__list a.trade-row[href=?][data-turbo-frame=trade-board-frame][data-turbo-action=advance][data-action='trade-rows#follow']",
+      trade_path(token: trade.token, locale: :en)
+    assert_select ".trades__layout > nav.trades__list + turbo-frame#trade-board-frame[target=_top] > #trade-board"
+    assert_html_fixture "trades_screen", "section.trades"
+
+    get trade_path(token: trade.token, locale: :en)
+
+    assert_select "turbo-frame#trade-board-frame[target=_top]" do
+      assert_select "span[hidden][data-trade-rows-target=title][data-title=?]", "Trade with Lea"
+      assert_select "#trade-board"
+    end
   end
 
   test "the board of a trade waiting for the player: its line, expiry, reserved copies and three actions" do
@@ -238,7 +271,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
   test "an acceptance refused shows the reason on the board and in a toast; nothing moves" do
     trade = from_lea
-    Game::Holding.where(player_id: @alice.id, card_season_id: @portal).update_all(quantity: 1)
+    set_copies(@alice, @portal, 1)
     sign_in @alice
 
     post accept_trade_path(token: trade.token, locale: :fr), params: revision(trade)
@@ -335,7 +368,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_trade_path(friend: @bob.token, locale: :fr)
     follow_redirect!
     assert_select ".trade-board__error[role=alert]", "Vous avez déjà envoyé cette proposition à Lea."
-    assert_equal 1, Game::Trade.count
+    assert_equal 1, trade_count
     assert_equal 2, holding(@alice, @portal).reserved
   end
 
@@ -347,7 +380,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     get trade_path(token: trade.token, locale: :fr)
     assert_select ".trade-board__actions a.button--primary[href=?]", new_trade_path(locale: :fr, friend: @bob.token), "Nouvel échange avec Lea"
 
-    Game::Friendship.delete_all
+    delete_every_friendship!
     get trade_path(token: trade.token, locale: :fr)
     assert_select ".trade-board__actions a", 0
   end
@@ -443,11 +476,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 0, holding(@bob, @depths).reserved
   end
 
-  def board_cards(side)
-    css_select(".trade-picker [data-trade-board-target='card'][data-side='#{side}']").map do |card|
-      [ card["data-key"], *%w[owned reserved max copies other-copies].map { card["data-#{it}"].to_i } ]
-    end
-  end
+  def board_cards(side) = picker_index(side).map { it.values_at(:key, :owned, :reserved, :max, :copies, :other_copies) }
 
   def board_lines = css_select("[data-trade-board-target='line']").map { [ it["data-side"], it["data-key"], it["data-quantity"].to_i ] }
 
@@ -492,8 +521,9 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     end
     assert_equal [ [ "tin-soldier--s1", 1, 0, 1, 1, 3 ], [ "portal--s1", 3, 1, 2, 2, 0 ] ], board_cards(:own)
     assert_equal [ [ "tin-soldier--s1", 3, 0, 3, 3, 1 ], [ "blue-depths--s1", 2, 0, 2, 2, 0 ] ], board_cards(:friend)
-    assert_select ".trade-pick[data-side='own'][data-key='portal--s1'] .trade-pick__toggle[aria-pressed='false'][aria-label=?]",
-      "Portal, 3 exemplaires, 1 réservé ailleurs"
+    assert_equal "Portal, 3 exemplaires, 1 réservé ailleurs", picker_card(:own, "portal--s1")[:label]
+    assert_select ".trade-pick", 1, "the picker sends one empty item to draw its cards from"
+    assert_select "template[data-trade-board-picker-target='pickTemplate'] .trade-pick .trade-pick__toggle[aria-pressed='false']:not([aria-label])"
     assert_select ".trade-pick .card", 0, "no card of the picker carries its face"
 
     assert_equal [ [ "friend", "blue-depths--s1", 1 ], [ "own", "portal--s1", 2 ] ], board_lines
@@ -506,6 +536,32 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "zero" => "0 carte", "one" => "%{count} carte", "other" => "%{count} cartes" }, strings.fetch("cards"))
     assert_equal "Retirer %{title}", strings.fetch("remove")
     assert_no_match(/style=|card_season_id|trade[_-]id|name="[^"]*(?:trade|_id)[^"]*"[^>]*\svalue="#{trade.id}"/, board.to_html)
+  end
+
+  test "a board the player can counter sends each side's whole collection as an index, drawing no picker card; a board awaiting the friend sends none" do
+    _season, cards = published_cards(TradesHelper::FACES_PER_REQUEST + 4)
+    hold_all(@alice, cards)
+    trade = propose(@bob, @alice, offer: { @depths => 1 }, request: { cards.last => 1 })
+    sign_in @bob
+    get trade_path(token: trade.token, locale: :fr)
+    assert_response :success
+    assert_select "script[data-trade-board-target=index]", 0
+    assert_select "#trade-picker", 0
+
+    sign_in @alice
+    get trade_path(token: trade.token, locale: :fr)
+    assert_equal 2, css_select("script[data-trade-board-target=index]").size
+
+    get counter_trade_path(token: trade.token, locale: :fr)
+    assert_response :success
+    own = picker_index(:own)
+    assert_equal cards.size + 2, own.size
+    assert_equal [ "blue-depths--s1" ], picker_index(:friend).map { it[:key] }
+    line = board_lines.find { it.first == "own" }
+    assert_includes own.map { it[:key] }, line.second
+    assert_select ".trade-side--own.trade-side--editing li[data-key=?] .trade-card__remove[aria-label^='Retirer Seed']", line.second
+    assert_select ".trade-pick", 1, "only the item every picker card is drawn from"
+    assert_no_match(/card_season_id|"id"/, css_select("script[data-trade-board-target=index]").map(&:text).join)
   end
 
   def get_faces(keys)
@@ -552,7 +608,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     trade = from_lea
     goal_on(@portal, @soldier, catalog_card_seasons(:uncommon_card_one).id)
     abysses = [ @depths, @soldier, catalog_card_seasons(:legendary_card_one).id ]
-    Game::AddGoal.new.call(player: @bob, custom_set: create_custom_set(@bob, name: "Abysses", card_ids: Catalog::CardSeason.where(id: abysses).pluck(:card_id)).token).value!
+    Game::AddGoal.new.call(player: @bob, custom_set: create_custom_set(@bob, name: "Abysses", card_ids: Catalog::CardSeasonFacts.call.where(id: abysses).pluck(:card_id)).token).value!
     sign_in @bob
 
     get trade_path(token: trade.token, locale: :fr)
@@ -569,7 +625,8 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
     get new_trade_path(friend: @bob.token, locale: :fr)
     assert_response :success
-    assert_select ".trade-pick__toggle[aria-label$=?]", "Objectif 1", minimum: 1
+    labels = (picker_index(:friend) + picker_index(:own)).map { it[:label] }
+    assert labels.any? { it.end_with?("Objectif 1") }
 
     get counter_trade_path(token: trade.token, locale: :fr)
     assert_response :success
@@ -583,8 +640,8 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "unknown, malformed and draft-season keys get no face" do
-    draft_season = Catalog::Season.create!(number: 2)
-    Catalog::CardSeason.create!(card: catalog_cards(:portal), season: draft_season, prestige_score: 0.5, rating: 90)
+    draft_season = draft_season!(number: 2)
+    edition!(card: catalog_cards(:portal), season: draft_season, prestige_score: 0.5, rating: 90)
     sign_in @alice
 
     faces = faces_of([ "portal--s1", "portal--s2", "no-such-card--s1", "portal", "portal--sx", "--s1", "portal--s1\n" ])
@@ -668,7 +725,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     propose(@alice, @carol, offer: { @soldier => 1 }, request: { @depths => 1 })
     sign_in @alice
 
-    assert_no_difference -> { Game::Trade.count } do
+    assert_no_difference -> { trade_count } do
       get new_trade_path(locale: :fr, friend: @bob.token)
     end
 
@@ -703,8 +760,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_select "template[data-trade-board-target='face']", 0
     assert_equal [ "blue-depths--s1" ], board_cards(:friend).map(&:first)
     assert_equal [ [ "tin-soldier--s1", 0 ], [ "portal--s1", 3 ] ], board_cards(:own).map { it.values_at(0, 3) }
-    assert_select ".trade-pick[data-key='tin-soldier--s1'] .trade-pick__card--unavailable .trade-pick__toggle[aria-disabled='true']"
-    assert_select ".trade-pick[data-key='tin-soldier--s1'] .trade-pick__reserved", "Réservée"
+    assert_equal [ 0, "Réservée" ], picker_card(:own, "tin-soldier--s1").values_at(:max, :tag)
   end
 
   test "the draft board wires every child action and outlet from its root, and carries no style" do
@@ -724,10 +780,8 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   end
 
   def second_edition(card_season_id)
-    season = Catalog::Season.find_by(number: 2) || Catalog::Season.create!(status: :published, number: 2, published_at: Time.current)
-    one = Catalog::CardSeason.find(card_season_id)
-    Catalog::CardSeason.insert_all!([ { card_id: one.card_id, season_id: season.id, prestige_score: one.prestige_score, rating: one.rating,
-      rarity: one.rarity, number: one.number } ], returning: :id).rows.flatten.sole
+    season = Catalog::SeasonFacts.call.find_by(number: 2) || published_season!(number: 2)
+    insert_edition!(card_season_id, season_id: season.id)
   end
 
   test "each card of a draft carries both players' copies of its game, over every edition" do
@@ -767,8 +821,8 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     get new_trade_path(locale: :fr, friend: @bob.token)
     assert_select "#trade-picker-filter-sheet input[data-trade-board-picker-target=genre]", 0
 
-    Catalog::CardSeason.where(id: @portal).update_all(main_theme: "puzzle")
-    Catalog::CardSeason.where(id: @depths).update_all(main_theme: "horror")
+    set_main_theme(@portal, "puzzle")
+    set_main_theme(@depths, "horror")
     goal_on(@portal, @depths)
     token = Game::GoalNeeds.targets(@alice).sole.custom_set_token
 
@@ -781,16 +835,15 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ token ], chips.call(:own, :goal)
     assert_select "#trade-picker-filter-sheet fieldset[data-for=own] legend", "Objectifs"
     assert_select "#trade-picker-filter-sheet fieldset[data-for=own] legend", "Genre"
-    cards = css_select(".trade-picker [data-trade-board-target='card']").to_h { [ it["data-key"], it.attributes.slice("data-genre", "data-goals").transform_values(&:value) ] }
-    assert_equal({ "data-genre" => "puzzle", "data-goals" => token }, cards.fetch("portal--s1"))
-    assert_equal({ "data-genre" => "horror", "data-goals" => token }, cards.fetch("blue-depths--s1"))
-    assert_equal({ "data-goals" => "" }, cards.fetch("tin-soldier--s1"))
+    assert_equal [ "puzzle", token ], picker_card(:own, "portal--s1").values_at(:genre, :goals)
+    assert_equal [ "horror", token ], picker_card(:friend, "blue-depths--s1").values_at(:genre, :goals)
+    assert_equal [ nil, "" ], picker_card(:own, "tin-soldier--s1").values_at(:genre, :goals)
   end
 
   test "a draft for someone who is not a friend is refused and leads back to the trades" do
     sign_in @alice
     befriend(@alice, accounts_players(:banned))
-    Game::Friendship.where(low_player_id: [ @alice.id, @carol.id ].min).delete_all
+    unfriend!(@alice, @carol)
 
     [ @alice.token, "1" * 24, "", accounts_players(:banned).token, @carol.token ].each do |token|
       get new_trade_path(locale: :fr, friend: token)
@@ -854,7 +907,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the chooser of a player without friends points to the invite panel" do
-    Game::Friendship.delete_all
+    delete_every_friendship!
     sign_in @alice
 
     get new_trade_path(locale: :fr)
@@ -899,7 +952,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to trades_path(locale: :fr)
     follow_redirect!
     assert_select ".toast--alert", /Votre profil est privé\u202F: les échanges sont fermés\./
-    assert_equal 0, Game::Trade.count
+    assert_equal 0, trade_count
     assert_equal 0, holding(@alice, @portal).reserved
   end
 
@@ -921,7 +974,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
     post trades_path(locale: :fr), params: { friend: @bob.token, give: { "portal--s1" => "2" }, take: { "blue-depths--s1" => "1" } }
 
-    trade = Game::Trade.sole
+    trade = sole_trade
     assert_redirected_to trade_path(token: trade.token, locale: :fr)
     assert_equal [ @alice.id, @bob.id ], [ trade.proposer_id, trade.recipient_id ]
     assert_equal({ "offer" => [ [ @portal, 2 ] ], "request" => [ [ @depths, 1 ] ] },
@@ -939,7 +992,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
     post trades_path(locale: :fr), params: { friend: @bob.token, take: { "blue-depths--s1" => "1" } }
 
-    trade = Game::Trade.sole
+    trade = sole_trade
     assert_redirected_to trade_path(token: trade.token, locale: :fr)
     assert_equal [ "request" ], trade.items.map(&:side)
     assert_equal [ 0, 0 ], [ holding(@alice, @portal).reserved, holding(@alice, @soldier).reserved ]
@@ -1016,7 +1069,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     post trades_path(locale: :fr), params: { friend: "1" * 24, give: { "portal--s1" => "1" }, take: { "blue-depths--s1" => "1" } }
     assert_redirected_to trades_path(locale: :fr)
     assert_equal I18n.t("errors.game.not_friends", locale: :fr), flash[:alert]
-    assert_equal 0, Game::Trade.count
+    assert_equal 0, trade_count
   end
 
   test "someone else's trade, or an unknown token, is not found" do
@@ -1127,8 +1180,8 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "an accepted trade that completes goals of both players toasts the accepting player's alone" do
-    roguelike = Catalog::Set.insert_all!([ { season_id: catalog_seasons(:one).id, kind: "theme", key: "roguelike", params: { "theme" => "roguelike" } } ], returning: :id).rows.flatten.sole
-    Catalog::SetMembership.insert_all!([ { set_id: roguelike, card_season_id: @depths, position: 1 } ])
+    roguelike = insert_set_row!(season_id: catalog_seasons(:one).id, kind: "theme", key: "roguelike", params: { "theme" => "roguelike" })
+    insert_set_memberships!([ { set_id: roguelike, card_season_id: @depths, position: 1 } ])
     Game::AddGoal.new.call(player: @alice, kind: "theme", key: "roguelike").value!
     Game::AddGoal.new.call(player: @bob, kind: "studio", key: "valve").value!
     trade = from_lea
@@ -1139,13 +1192,13 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
     assert_select "#toasts .toast", /Objectif atteint.*Roguelike/m
     assert_select "#toasts .toast", text: /Valve/, count: 0
-    assert_empty Game::Goal.where(player_id: [ @alice.id, @bob.id ])
+    assert_equal [ 0, 0 ], [ goal_count(@alice), goal_count(@bob) ]
   end
 
   def goal_on(*card_season_ids)
-    card_ids = Catalog::CardSeason.where(id: card_season_ids).pluck(:card_id)
-    card_ids += Catalog::CardSeason.where(id: unheld_cards(3 - card_ids.size)).pluck(:card_id) if card_ids.size < 3
-    name = "Objectif #{Game::Goal.where(player_id: @alice.id).count + 1}"
+    card_ids = Catalog::CardSeasonFacts.call.where(id: card_season_ids).pluck(:card_id)
+    card_ids += Catalog::CardSeasonFacts.call.where(id: unheld_cards(3 - card_ids.size)).pluck(:card_id) if card_ids.size < 3
+    name = "Objectif #{goal_count(@alice) + 1}"
     Game::AddGoal.new.call(player: @alice, custom_set: create_custom_set(@alice, name:, card_ids:).token).value!
   end
 
@@ -1156,7 +1209,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   end
 
   def new_friend(steam_id)
-    Accounts::Player.create!(steam_id:).tap { befriend(@alice, it) }
+    create_player(steam_id:).tap { befriend(@alice, it) }
   end
 
   def count_queries(&request)
@@ -1216,7 +1269,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
   test "every screen of the trade list shows the suggestions; none for a private player or without a spare" do
     suggest_from_lea
     trade = from_lea
-    Game::Holding.where(player_id: @carol.id).update_all(reserved: 1)
+    reserve_one_copy!([ @carol ])
     sign_in @alice
 
     [ trades_path(locale: :fr), trade_path(locale: :fr, token: trade.token), new_trade_path(locale: :fr),
@@ -1225,12 +1278,12 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
       assert_select ".trade-suggestions .trade-suggestion", { count: 1 }, path
     end
 
-    Game::Holding.where(player_id: [ @bob.id, @carol.id ]).update_all("reserved = quantity")
+    hold_back_every_copy!([ @bob, @carol ])
     get trades_path(locale: :fr)
     assert_select ".trade-suggestions, .trade-suggestions__heading", 0
 
-    Game::Holding.where(player_id: @bob.id, card_season_id: @hills).update_all(reserved: 0)
-    Game::Holding.where(player_id: @bob.id, card_season_id: @depths).update_all(reserved: 1)
+    unreserve_copies!(@bob, @hills)
+    reserve_one_copy!([ @bob ], @depths)
     @alice.update_columns(visibility: "private")
     get trades_path(locale: :fr)
     assert_select ".trade-suggestions", 0
@@ -1245,7 +1298,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     one = count_queries { get trades_path(locale: :fr) }
     assert_select ".trade-suggestion", 1
 
-    Game::Holding.where(player_id: @alice.id, card_season_id: portal).delete_all
+    delete_holdings!(@alice, portal)
     goal_on(@soldier, portal)
     hold(@carol, crown, 2)
     hold(new_friend("76561197960299003"), portal, 2)
@@ -1258,7 +1311,7 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
     suggest_from_lea
     sign_in @alice
 
-    assert_no_difference -> { Game::Trade.count } do
+    assert_no_difference -> { trade_count } do
       get new_trade_path(locale: :fr, friend: @bob.token, take: %w[blue-depths--s1 green-hills--s1])
     end
 
@@ -1292,5 +1345,42 @@ class TradesControllerTest < ActionDispatch::IntegrationTest
 
     get new_trade_path(locale: :fr, friend: @bob.token)
     assert_nil css_select("#trade-board").sole["data-trade-board-prefilled-value"]
+  end
+
+  test "the boards the trade board's tests are mounted on: a draft, a received trade and a counter" do
+    travel_to Time.utc(2026, 6, 1, 12)
+    sign_in @alice
+    get new_trade_path(locale: :en, friend: @bob.token)
+    assert_html_fixture "trade_board_draft", "#trade-board"
+
+    trade = from_lea
+    get trade_path(token: trade.token, locale: :en)
+    assert_html_fixture "trade_board_received", "#trade-board"
+
+    get counter_trade_path(token: trade.token, locale: :en)
+    assert_html_fixture "trade_board_counter", "#trade-board"
+  end
+
+  test "the suggestions and the answered board the browser tests are mounted on" do
+    travel_to Time.utc(2026, 6, 1, 12)
+    suggest_from_lea
+    sign_in @alice
+    get trades_path(locale: :en)
+    assert_html_fixture "trade_suggestions", ".trade-suggestions"
+
+    trade = from_lea
+    Game::DeclineTrade.new.call(player: @alice, trade_id: trade.id, revision: trade_revision(trade.id)).value!
+    sign_in @bob
+    get trade_path(token: trade.token, locale: :en)
+    assert_html_fixture "trade_seen_beacon", "[data-controller~=beacon]"
+  end
+
+  test "the board a suggestion opens is the one the trade board's tests are mounted on" do
+    suggest_from_lea
+    sign_in @alice
+
+    get new_trade_path(locale: :en, friend: @bob.token, take: %w[blue-depths--s1 green-hills--s1])
+
+    assert_html_fixture "trade_board_prefilled", "#trade-board"
   end
 end

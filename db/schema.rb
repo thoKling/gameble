@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_100007) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -32,6 +32,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["shown"], name: "index_accounts_announcements_one_shown", unique: true, where: "shown"
     t.index ["token"], name: "index_accounts_announcements_on_token", unique: true
     t.check_constraint "char_length(message_fr) >= 1 AND char_length(message_fr) <= 280 AND char_length(message_en) >= 1 AND char_length(message_en) <= 280", name: "accounts_announcements_message_length_check"
+  end
+
+  create_table "accounts_credit_donors", force: :cascade do |t|
+    t.string "token", null: false
+    t.string "name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((name)::text)", name: "index_accounts_credit_donors_on_lower_name", unique: true
+    t.index ["token"], name: "index_accounts_credit_donors_on_token", unique: true
+    t.check_constraint "char_length(name::text) >= 1 AND char_length(name::text) <= 60", name: "accounts_credit_donors_name_length_check"
   end
 
   create_table "accounts_data_exports", force: :cascade do |t|
@@ -103,6 +113,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "reachable_until"
     t.bigint "bot_of_id"
     t.boolean "rarity_aura", default: true, null: false
+    t.string "menu_theme"
     t.index ["bot_of_id"], name: "index_accounts_players_one_bot_per_player", unique: true, where: "(bot_of_id IS NOT NULL)"
     t.index ["steam_id"], name: "index_accounts_players_on_steam_id", unique: true
     t.index ["stream_key"], name: "index_accounts_players_on_stream_key", unique: true
@@ -111,6 +122,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.check_constraint "persona_name IS NULL OR char_length(persona_name::text) <= 512", name: "accounts_players_persona_name_length_check"
     t.check_constraint "role::text = 'player'::text OR role::text = 'moderator'::text OR role::text = 'administrator'::text", name: "accounts_players_role_check"
     t.check_constraint "visibility::text = 'public'::text OR visibility::text = 'friends_only'::text OR visibility::text = 'private'::text", name: "accounts_players_visibility_check"
+  end
+
+  create_table "accounts_presences", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.string "token", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_accounts_presences_on_expires_at"
+    t.index ["player_id", "expires_at"], name: "index_accounts_presences_on_player_id_and_expires_at"
+    t.index ["token"], name: "index_accounts_presences_on_token", unique: true
   end
 
   create_table "accounts_push_devices", force: :cascade do |t|
@@ -147,7 +169,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["token"], name: "index_accounts_release_notes_on_token", unique: true
     t.index ["version"], name: "index_accounts_release_notes_on_version", unique: true
     t.check_constraint "char_length(title_fr::text) <= 80 AND char_length(title_en::text) <= 80 AND char_length(body_fr) <= 1500 AND char_length(body_en) <= 1500", name: "accounts_release_notes_length_check"
-    t.check_constraint "state::text = 'draft'::text OR state::text = 'ready'::text OR state::text = 'skipped'::text", name: "accounts_release_notes_state_check"
+    t.check_constraint "state::text = 'preparing'::text OR state::text = 'draft'::text OR state::text = 'ready'::text OR state::text = 'quiet'::text OR state::text = 'skipped'::text", name: "accounts_release_notes_state_check"
     t.check_constraint "version::text ~ '^v[0-9]+\\.[0-9]+\\.[0-9]+$'::text", name: "accounts_release_notes_version_check"
   end
 
@@ -162,6 +184,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["reporter_id", "created_at"], name: "index_accounts_reports_on_reporter_id_and_created_at"
     t.index ["reporter_id", "reported_id"], name: "index_accounts_reports_on_reporter_id_and_reported_id", unique: true
     t.check_constraint "reason::text = 'inappropriate_name'::text OR reason::text = 'cheating'::text OR reason::text = 'harassment'::text OR reason::text = 'other'::text", name: "accounts_reports_reason_check"
+  end
+
+  create_table "accounts_spent_sign_in_tickets", force: :cascade do |t|
+    t.string "nonce", null: false
+    t.datetime "expires_at", null: false
+    t.index ["expires_at"], name: "index_accounts_spent_sign_in_tickets_on_expires_at"
+    t.index ["nonce"], name: "index_accounts_spent_sign_in_tickets_on_nonce", unique: true
   end
 
   create_table "active_storage_attachments", force: :cascade do |t|
@@ -204,9 +233,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.integer "prestige_score_version", limit: 2
     t.integer "review_count"
     t.string "main_theme"
+    t.integer "duel_attack"
+    t.integer "duel_defence"
     t.index ["card_id", "season_id"], name: "index_catalog_card_seasons_on_card_id_and_season_id", unique: true
     t.index ["season_id", "number"], name: "index_catalog_card_seasons_on_season_id_and_number", unique: true
     t.index ["season_id"], name: "index_catalog_card_seasons_on_season_id"
+    t.check_constraint "(duel_attack IS NULL) = (duel_defence IS NULL) AND (duel_attack IS NULL OR review_count IS NOT NULL)", name: "catalog_card_seasons_duel_values_with_review_count"
+    t.check_constraint "duel_attack >= 1 AND duel_attack <= 10", name: "catalog_card_seasons_duel_attack_range"
+    t.check_constraint "duel_defence >= 1 AND duel_defence <= 5", name: "catalog_card_seasons_duel_defence_range"
     t.check_constraint "number > 0", name: "catalog_card_seasons_number_check"
     t.check_constraint "rarity >= 1 AND rarity <= 5", name: "catalog_card_seasons_rarity_check"
     t.check_constraint "rarity IS NULL OR number IS NOT NULL", name: "catalog_card_seasons_rarity_requires_number_check"
@@ -242,9 +276,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["source_key"], name: "index_catalog_cards_on_source_key", unique: true
   end
 
+  create_table "catalog_pixel_steps", force: :cascade do |t|
+    t.bigint "card_season_id", null: false
+    t.integer "render_version", limit: 2, null: false
+    t.integer "step", limit: 2, null: false
+    t.string "token", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["card_season_id", "render_version", "step"], name: "idx_on_card_season_id_render_version_step_e8fc0dabbe", unique: true
+    t.index ["token"], name: "index_catalog_pixel_steps_on_token", unique: true
+    t.check_constraint "step >= 1 AND step <= 9", name: "catalog_pixel_steps_step_check"
+  end
+
   create_table "catalog_roadmap_milestones", force: :cascade do |t|
     t.string "token", null: false
-    t.string "epic_slug"
     t.string "wording_fr", null: false
     t.string "wording_en", null: false
     t.string "status", default: "to_come", null: false
@@ -365,6 +410,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["token"], name: "index_catalog_themes_on_token", unique: true
   end
 
+  create_table "catalog_unusable_pixel_covers", force: :cascade do |t|
+    t.bigint "card_season_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["card_season_id"], name: "index_catalog_unusable_pixel_covers_on_card_season_id", unique: true
+  end
+
   create_table "event_store_events", force: :cascade do |t|
     t.uuid "event_id", null: false
     t.string "event_type", null: false
@@ -401,6 +453,43 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["player_id", "achievement"], name: "index_game_achievement_unlocks_on_player_id_and_achievement", unique: true
   end
 
+  create_table "game_arena_decks", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.string "token", null: false
+    t.string "name", null: false
+    t.bigint "card_ids", default: [], null: false, array: true
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "player_id, lower((name)::text)", name: "index_game_arena_decks_on_player_id_and_lower_name", unique: true
+    t.index ["token"], name: "index_game_arena_decks_on_token", unique: true
+    t.check_constraint "cardinality(card_ids) <= 15 AND array_position(card_ids, NULL::bigint) IS NULL", name: "game_arena_decks_card_ids_check"
+    t.check_constraint "char_length(name::text) >= 1 AND char_length(name::text) <= 24", name: "game_arena_decks_name_check"
+  end
+
+  create_table "game_arena_ratings", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.integer "season", limit: 2, null: false
+    t.integer "rating", default: 1200, null: false
+    t.integer "wins", default: 0, null: false
+    t.integer "losses", default: 0, null: false
+    t.integer "draws", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "season"], name: "index_game_arena_ratings_on_player_id_and_season", unique: true
+    t.index ["season", "rating"], name: "index_game_arena_ratings_on_season_and_rating"
+    t.check_constraint "season >= 1", name: "game_arena_ratings_season_check"
+    t.check_constraint "wins >= 0 AND losses >= 0 AND draws >= 0", name: "game_arena_ratings_tally_check"
+  end
+
+  create_table "game_avatar_choices", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.uuid "event_id", null: false
+    t.string "avatar"
+    t.datetime "created_at", null: false
+    t.index ["event_id"], name: "index_game_avatar_choices_on_event_id", unique: true
+    t.index ["player_id"], name: "index_game_avatar_choices_on_player_id"
+  end
+
   create_table "game_bell_reads", force: :cascade do |t|
     t.bigint "player_id", null: false
     t.string "key", null: false
@@ -419,7 +508,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "updated_at", null: false
     t.index ["player_id", "kind"], name: "index_game_capacity_slots_on_player_id_and_kind", unique: true
     t.check_constraint "bought >= 1 AND bought <= 5 AND (kind::text <> 'deck'::text OR bought <= 2)", name: "game_capacity_slots_bought_check"
-    t.check_constraint "kind::text = 'goal'::text OR kind::text = 'custom_set'::text OR kind::text = 'deck'::text", name: "game_capacity_slots_kind_check"
+    t.check_constraint "kind::text ~ '^(goal|custom_set|deck|sale)$'::text", name: "game_capacity_slots_kind_v2_check"
   end
 
   create_table "game_card_back_unlocks", force: :cascade do |t|
@@ -468,6 +557,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["player_id", "day"], name: "index_game_daily_bonus_claims_on_player_id_and_day", unique: true
   end
 
+  create_table "game_daily_pixel_plays", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.bigint "puzzle_id", null: false
+    t.bigint "card_season_ids", default: [], null: false, array: true
+    t.datetime "found_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "capsule_pack_id"
+    t.jsonb "capsule_odds"
+    t.index ["capsule_pack_id"], name: "index_game_daily_pixel_plays_on_capsule_pack_id", unique: true, where: "(capsule_pack_id IS NOT NULL)"
+    t.index ["player_id", "puzzle_id"], name: "index_game_daily_pixel_plays_on_player_id_and_puzzle_id", unique: true
+    t.index ["puzzle_id"], name: "index_game_daily_pixel_plays_on_puzzle_id"
+    t.check_constraint "cardinality(card_season_ids) <= 5", name: "game_daily_pixel_plays_attempts_check"
+  end
+
+  create_table "game_daily_pixels", force: :cascade do |t|
+    t.date "puzzle_date", null: false
+    t.bigint "season_id", null: false
+    t.bigint "card_season_id", null: false
+    t.integer "lap", null: false
+    t.string "token", null: false
+    t.datetime "drawn_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["puzzle_date"], name: "index_game_daily_pixels_on_puzzle_date", unique: true
+    t.index ["season_id", "lap", "card_season_id"], name: "idx_on_season_id_lap_card_season_id_a53f4ad72b", unique: true
+    t.index ["season_id"], name: "index_game_daily_pixels_on_season_id"
+    t.index ["token"], name: "index_game_daily_pixels_on_token", unique: true
+    t.check_constraint "lap >= 1", name: "game_daily_pixels_lap_check"
+  end
+
   create_table "game_deck_cards", force: :cascade do |t|
     t.bigint "deck_id", null: false
     t.bigint "card_season_id", null: false
@@ -487,9 +608,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.string "name", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "recipe"
+    t.datetime "edited_at"
     t.index "player_id, lower((name)::text)", name: "index_game_decks_on_player_id_and_lower_name", unique: true
     t.index ["token"], name: "index_game_decks_on_token", unique: true
     t.check_constraint "char_length(name::text) >= 1 AND char_length(name::text) <= 24", name: "game_decks_name_check"
+    t.check_constraint "recipe IS NULL OR recipe::text = 'stars'::text OR recipe::text = 'cults'::text OR recipe::text = 'balanced'::text", name: "game_decks_recipe_check"
+  end
+
+  create_table "game_duel_notices", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.bigint "duel_id", null: false
+    t.string "kind", null: false
+    t.datetime "noticed_at", null: false
+    t.index ["player_id", "duel_id"], name: "index_game_duel_notices_on_player_id_and_duel_id", unique: true
+    t.check_constraint "kind::text ~ '^(received|your_turn|your_shot|reminder|to_launch|lapsed|finished)$'::text", name: "game_duel_notices_kind_v3_check"
+  end
+
+  create_table "game_duel_placements", force: :cascade do |t|
+    t.bigint "duel_id", null: false
+    t.integer "turn", limit: 2, null: false
+    t.string "role", null: false
+    t.integer "position", limit: 2, null: false
+    t.integer "card_index", limit: 2
+    t.integer "lane", limit: 2
+    t.datetime "created_at", null: false
+    t.index ["duel_id", "turn", "role", "position"], name: "idx_on_duel_id_turn_role_position_9e2259425d", unique: true
+    t.check_constraint "(card_index IS NULL) = (lane IS NULL) AND (card_index IS NOT NULL OR \"position\" = 1)", name: "game_duel_placements_no_card_check"
+    t.check_constraint "\"position\" >= 1 AND \"position\" <= 5", name: "game_duel_placements_position_check"
+    t.check_constraint "card_index IS NULL OR card_index >= 0 AND card_index <= 14", name: "game_duel_placements_card_index_check"
+    t.check_constraint "lane IS NULL OR lane >= 1 AND lane <= 5", name: "game_duel_placements_lane_check"
+    t.check_constraint "role::text = 'challenger'::text OR role::text = 'opponent'::text", name: "game_duel_placements_role_check"
+    t.check_constraint "turn >= 1 AND turn <= 200", name: "game_duel_placements_turn_check"
   end
 
   create_table "game_duel_rounds", force: :cascade do |t|
@@ -530,60 +680,82 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.string "status", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "mode", default: "live", null: false
+    t.integer "seen_move_number", default: 0, null: false
+    t.boolean "seum_ready", default: false, null: false
+    t.boolean "away_noted", default: false, null: false
+    t.integer "seen_turn", limit: 2, default: 0, null: false
+    t.integer "clock_restarted_turn", limit: 2
+    t.string "recipe"
     t.index ["duel_id", "role"], name: "index_game_duel_seats_on_duel_id_and_role", unique: true
-    t.index ["player_id"], name: "index_game_duel_seats_on_invited_player_id", unique: true, where: "((status)::text = 'invited'::text)"
     t.index ["player_id"], name: "index_game_duel_seats_on_player_id"
-    t.index ["player_id"], name: "index_game_duel_seats_on_seated_player_id", unique: true, where: "((status)::text = 'seated'::text)"
+    t.index ["player_id"], name: "index_game_duel_seats_on_player_id_invited_live", unique: true, where: "(((status)::text = 'invited'::text) AND ((mode)::text = 'live'::text))"
+    t.index ["player_id"], name: "index_game_duel_seats_on_player_id_seated_live", unique: true, where: "(((status)::text = 'seated'::text) AND ((mode)::text = 'live'::text))"
+    t.index ["player_id"], name: "index_game_duel_seats_on_player_id_seated_practice", unique: true, where: "(((status)::text = 'seated'::text) AND ((mode)::text = 'practice'::text))"
     t.index ["stream_key"], name: "index_game_duel_seats_on_stream_key", unique: true
+    t.check_constraint "clock_restarted_turn IS NULL OR clock_restarted_turn >= 1 AND clock_restarted_turn <= 200", name: "game_duel_seats_clock_restarted_turn_check"
+    t.check_constraint "mode::text = 'live'::text OR mode::text = 'deferred'::text OR mode::text = 'practice'::text", name: "game_duel_seats_mode_check"
     t.check_constraint "player_id IS NOT NULL OR status::text = 'left'::text", name: "game_duel_seats_player_check"
+    t.check_constraint "recipe IS NULL OR recipe::text = 'stars'::text OR recipe::text = 'cults'::text OR recipe::text = 'balanced'::text", name: "game_duel_seats_recipe_check"
     t.check_constraint "role::text = 'challenger'::text OR role::text = 'opponent'::text", name: "game_duel_seats_role_check"
     t.check_constraint "role::text = 'opponent'::text OR status::text <> 'invited'::text", name: "game_duel_seats_invited_check"
+    t.check_constraint "seen_turn >= 0 AND seen_turn <= 200", name: "game_duel_seats_seen_turn_check"
     t.check_constraint "status::text = 'invited'::text OR status::text = 'seated'::text OR status::text = 'left'::text", name: "game_duel_seats_status_check"
   end
 
-  create_table "game_duel_stats", force: :cascade do |t|
+  create_table "game_duel_seum", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.bigint "opponent_id", null: false
+    t.bigint "held_by_id"
+    t.integer "notches", limit: 2, default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["held_by_id"], name: "index_game_duel_seum_on_held_by_id"
+    t.index ["opponent_id"], name: "index_game_duel_seum_on_opponent_id"
+    t.index ["player_id", "opponent_id"], name: "index_game_duel_seum_on_player_id_and_opponent_id", unique: true
+    t.check_constraint "notches >= 0 AND notches <= 3", name: "game_duel_seum_notches_check"
+    t.check_constraint "player_id <> opponent_id", name: "game_duel_seum_pair_check"
+  end
+
+  create_table "game_duel_shots", force: :cascade do |t|
+    t.bigint "duel_id", null: false
+    t.integer "number", limit: 2, null: false
+    t.string "shooter", null: false
+    t.integer "card_index", limit: 2
+    t.integer "target_index", limit: 2
+    t.integer "attack", limit: 2
+    t.integer "defence", limit: 2
+    t.boolean "seum", default: false, null: false
+    t.integer "roll", limit: 2
+    t.boolean "hit"
+    t.integer "damage", limit: 2
+    t.integer "riposte", limit: 2
+    t.integer "challenger_life_after", limit: 2, null: false
+    t.integer "opponent_life_after", limit: 2, null: false
+    t.boolean "passed", default: false, null: false
+    t.string "token"
+    t.datetime "created_at", null: false
+    t.index ["duel_id", "number"], name: "index_game_duel_shots_on_duel_id_and_number", unique: true
+    t.index ["duel_id", "token"], name: "index_game_duel_shots_on_duel_id_and_token", unique: true, where: "(token IS NOT NULL)"
+    t.check_constraint "(roll IS NULL) = (target_index IS NULL) AND (roll IS NULL) = (defence IS NULL)", name: "game_duel_shots_target_check"
+    t.check_constraint "NOT passed OR card_index IS NULL AND target_index IS NULL AND attack IS NULL AND defence IS NULL AND NOT seum AND roll IS NULL AND hit IS NULL AND damage IS NULL AND riposte IS NULL", name: "game_duel_shots_pass_check"
+    t.check_constraint "number >= 1 AND challenger_life_after >= 0 AND opponent_life_after >= 0", name: "game_duel_shots_counts_check"
+    t.check_constraint "passed OR card_index IS NOT NULL AND attack IS NOT NULL AND hit IS NOT NULL AND damage IS NOT NULL AND riposte IS NOT NULL", name: "game_duel_shots_shot_check"
+    t.check_constraint "shooter::text = 'challenger'::text OR shooter::text = 'opponent'::text", name: "game_duel_shots_shooter_check"
+  end
+
+  create_table "game_duel_stakes", force: :cascade do |t|
+    t.bigint "duel_id", null: false
+    t.string "side", null: false
     t.bigint "card_season_id", null: false
-    t.integer "popularity_value"
-    t.integer "rating_value", limit: 2
-    t.date "release_value"
-    t.datetime "discovery_value"
-    t.integer "circulation_value"
-    t.decimal "popularity_percentile", precision: 4, scale: 1
-    t.float "popularity_median_distance"
-    t.decimal "popularity_weekly_percentile", precision: 4, scale: 1
-    t.decimal "rating_percentile", precision: 4, scale: 1
-    t.float "rating_median_distance"
-    t.decimal "rating_weekly_percentile", precision: 4, scale: 1
-    t.decimal "release_percentile", precision: 4, scale: 1
-    t.float "release_median_distance"
-    t.decimal "release_weekly_percentile", precision: 4, scale: 1
-    t.decimal "discovery_percentile", precision: 4, scale: 1
-    t.float "discovery_median_distance"
-    t.decimal "discovery_weekly_percentile", precision: 4, scale: 1
-    t.decimal "circulation_percentile", precision: 4, scale: 1
-    t.float "circulation_median_distance"
-    t.decimal "circulation_weekly_percentile", precision: 4, scale: 1
-    t.string "trump_stat", null: false
-    t.string "trump_direction", null: false
-    t.datetime "computed_at", null: false
-    t.index ["card_season_id"], name: "index_game_duel_stats_on_card_season_id", unique: true
-    t.check_constraint "(circulation_value IS NULL) = (circulation_percentile IS NULL) AND (circulation_value IS NULL) = (circulation_median_distance IS NULL)", name: "game_duel_stats_circulation_together_check"
-    t.check_constraint "(discovery_value IS NULL) = (discovery_percentile IS NULL) AND (discovery_value IS NULL) = (discovery_median_distance IS NULL)", name: "game_duel_stats_discovery_together_check"
-    t.check_constraint "(popularity_value IS NULL) = (popularity_percentile IS NULL) AND (popularity_value IS NULL) = (popularity_median_distance IS NULL)", name: "game_duel_stats_popularity_together_check"
-    t.check_constraint "(rating_value IS NULL) = (rating_percentile IS NULL) AND (rating_value IS NULL) = (rating_median_distance IS NULL)", name: "game_duel_stats_rating_together_check"
-    t.check_constraint "(release_value IS NULL) = (release_percentile IS NULL) AND (release_value IS NULL) = (release_median_distance IS NULL)", name: "game_duel_stats_release_together_check"
-    t.check_constraint "circulation_percentile >= 0::numeric AND circulation_percentile <= 100::numeric", name: "game_duel_stats_circulation_percentile_check"
-    t.check_constraint "circulation_weekly_percentile >= 0::numeric AND circulation_weekly_percentile <= 100::numeric", name: "game_duel_stats_circulation_weekly_percentile_check"
-    t.check_constraint "discovery_percentile >= 0::numeric AND discovery_percentile <= 100::numeric", name: "game_duel_stats_discovery_percentile_check"
-    t.check_constraint "discovery_weekly_percentile >= 0::numeric AND discovery_weekly_percentile <= 100::numeric", name: "game_duel_stats_discovery_weekly_percentile_check"
-    t.check_constraint "popularity_percentile >= 0::numeric AND popularity_percentile <= 100::numeric", name: "game_duel_stats_popularity_percentile_check"
-    t.check_constraint "popularity_weekly_percentile >= 0::numeric AND popularity_weekly_percentile <= 100::numeric", name: "game_duel_stats_popularity_weekly_percentile_check"
-    t.check_constraint "rating_percentile >= 0::numeric AND rating_percentile <= 100::numeric", name: "game_duel_stats_rating_percentile_check"
-    t.check_constraint "rating_weekly_percentile >= 0::numeric AND rating_weekly_percentile <= 100::numeric", name: "game_duel_stats_rating_weekly_percentile_check"
-    t.check_constraint "release_percentile >= 0::numeric AND release_percentile <= 100::numeric", name: "game_duel_stats_release_percentile_check"
-    t.check_constraint "release_weekly_percentile >= 0::numeric AND release_weekly_percentile <= 100::numeric", name: "game_duel_stats_release_weekly_percentile_check"
-    t.check_constraint "trump_direction::text = 'high'::text OR trump_direction::text = 'low'::text", name: "game_duel_stats_trump_direction_check"
-    t.check_constraint "trump_stat::text = 'popularity'::text OR trump_stat::text = 'rating'::text OR trump_stat::text = 'release'::text OR trump_stat::text = 'discovery'::text OR trump_stat::text = 'circulation'::text", name: "game_duel_stats_trump_stat_check"
+    t.integer "quantity", null: false
+    t.datetime "reserved_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["card_season_id"], name: "index_game_duel_stakes_on_card_season_id"
+    t.index ["duel_id", "side", "card_season_id"], name: "index_game_duel_stakes_on_duel_id_and_side_and_card_season_id", unique: true
+    t.check_constraint "quantity > 0", name: "game_duel_stakes_quantity_check"
+    t.check_constraint "side::text = 'challenger'::text OR side::text = 'opponent'::text", name: "game_duel_stakes_side_check"
   end
 
   create_table "game_duels", force: :cascade do |t|
@@ -610,29 +782,44 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.string "forfeited_by"
     t.string "bot_archetype"
     t.integer "rules_version", default: 1, null: false
-    t.index ["move_deadline_at"], name: "index_game_duels_on_move_deadline_at", where: "(((state)::text = 'challenged'::text) OR ((state)::text = 'active'::text))"
+    t.string "mode", default: "live", null: false
+    t.integer "shot_days", limit: 2
+    t.integer "challenger_life", limit: 2
+    t.integer "opponent_life", limit: 2
+    t.string "shooter"
+    t.string "ending"
+    t.bigint "trade_id"
+    t.string "trade_revision"
+    t.integer "clock_restarted_move"
+    t.integer "revealed_turns", limit: 2, default: 0, null: false
+    t.integer "turn_days", limit: 2
+    t.integer "challenger_cards_out", limit: 2, default: 0, null: false
+    t.integer "opponent_cards_out", limit: 2, default: 0, null: false
+    t.datetime "rated_at"
+    t.index ["move_deadline_at"], name: "index_game_duels_on_open_move_deadline_at", where: "(((state)::text = 'challenged'::text) OR ((state)::text = 'accepted'::text) OR ((state)::text = 'active'::text))"
     t.index ["token"], name: "index_game_duels_on_token", unique: true
-    t.check_constraint "(state::text = 'active'::text OR state::text = 'finished'::text) = (started_at IS NOT NULL AND first_caller IS NOT NULL AND challenger_cards IS NOT NULL AND opponent_cards IS NOT NULL AND challenger_draw_order IS NOT NULL AND opponent_draw_order IS NOT NULL)", name: "game_duels_started_check"
-    t.check_constraint "(state::text = 'challenged'::text OR state::text = 'active'::text) = (ended_at IS NULL)", name: "game_duels_ended_check"
+    t.index ["trade_id"], name: "index_game_duels_on_trade_id", where: "(trade_id IS NOT NULL)"
+    t.check_constraint "(rules_version = 4 OR challenger_score >= 0 AND opponent_score >= 0) AND (rules_version <> 1 OR challenger_score <= 10 AND opponent_score <= 10 AND (challenger_score + opponent_score) <= 10)", name: "game_duels_scores_by_rules_check"
+    t.check_constraint "(state::text = 'challenged'::text OR state::text = 'accepted'::text OR state::text = 'active'::text) = (ended_at IS NULL)", name: "game_duels_ended_check"
     t.check_constraint "(state::text = 'finished'::text) = (result IS NOT NULL)", name: "game_duels_finished_check"
+    t.check_constraint "NOT rules_version = 1 OR challenger_life IS NULL AND opponent_life IS NULL AND shooter IS NULL AND ending IS NULL AND shot_days IS NULL", name: "game_duels_version_1_check"
+    t.check_constraint "NOT rules_version = 1 OR state::text = 'cancelled'::text OR (state::text = 'active'::text OR state::text = 'finished'::text) = (started_at IS NOT NULL AND first_caller IS NOT NULL AND challenger_cards IS NOT NULL AND opponent_cards IS NOT NULL AND challenger_draw_order IS NOT NULL AND opponent_draw_order IS NOT NULL)", name: "game_duels_started_v1_check"
+    t.check_constraint "NOT rules_version = 2 OR state::text <> 'refused'::text AND (ending IS NOT NULL) = (state::text = 'finished'::text) AND (state::text <> 'active'::text AND state::text <> 'finished'::text OR challenger_life IS NOT NULL AND opponent_life IS NOT NULL) AND (state::text <> 'active'::text OR shooter IS NOT NULL) AND (ending IS NULL OR ending::text = 'ko'::text OR ending::text = 'own_riposte_ko'::text OR ending::text = 'life'::text OR ending::text = 'absence'::text OR ending::text = 'removed'::text) AND (shooter IS NULL OR shooter::text = 'challenger'::text OR shooter::text = 'opponent'::text) AND (mode::text = 'deferred'::text) = (shot_days IS NOT NULL) AND (shot_days IS NULL OR shot_days >= 1 AND shot_days <= 3) AND forfeited_by IS NULL", name: "game_duels_version_2_shape_check"
+    t.check_constraint "NOT rules_version = 2 OR state::text = 'cancelled'::text OR (state::text = 'active'::text OR state::text = 'finished'::text) = (started_at IS NOT NULL AND first_caller IS NOT NULL)", name: "game_duels_started_v2_check"
     t.check_constraint "bot_archetype IS NULL OR bot_archetype::text = 'coverage'::text OR bot_archetype::text = 'popularity'::text OR bot_archetype::text = 'rating'::text OR bot_archetype::text = 'release'::text OR bot_archetype::text = 'discovery'::text OR bot_archetype::text = 'circulation'::text OR bot_archetype::text = 'two_stats'::text OR bot_archetype::text = 'trumps'::text OR bot_archetype::text = 'random'::text", name: "game_duels_bot_archetype_check"
     t.check_constraint "capsule IS NULL OR state::text = 'finished'::text", name: "game_duels_capsule_finished_check"
     t.check_constraint "capsule::text = 'granted'::text OR capsule::text = 'automatic_move'::text OR capsule::text = 'already_won_today'::text", name: "game_duels_capsule_check"
     t.check_constraint "challenger_margin >= 0::numeric AND opponent_margin >= 0::numeric", name: "game_duels_margins_check"
-    t.check_constraint "challenger_score >= 0 AND challenger_score <= 10 AND opponent_score >= 0 AND opponent_score <= 10 AND (challenger_score + opponent_score) <= 10", name: "game_duels_scores_check"
     t.check_constraint "first_caller::text = 'challenger'::text OR first_caller::text = 'opponent'::text", name: "game_duels_first_caller_check"
     t.check_constraint "forfeited_by IS NULL OR state::text = 'finished'::text AND (forfeited_by::text = 'challenger'::text OR forfeited_by::text = 'opponent'::text)", name: "game_duels_forfeited_by_check"
+    t.check_constraint "mode::text = 'live'::text OR mode::text = 'deferred'::text OR mode::text = 'practice'::text", name: "game_duels_mode_check"
     t.check_constraint "move_number >= 0", name: "game_duels_move_number_check"
     t.check_constraint "result::text = 'challenger'::text OR result::text = 'opponent'::text OR result::text = 'draw'::text", name: "game_duels_result_check"
-    t.check_constraint "state::text = 'challenged'::text OR state::text = 'cancelled'::text OR state::text = 'refused'::text OR state::text = 'lapsed'::text OR state::text = 'active'::text OR state::text = 'finished'::text", name: "game_duels_state_check"
-  end
-
-  create_table "game_feature_flags", force: :cascade do |t|
-    t.string "key", null: false
-    t.boolean "enabled", default: false, null: false
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["key"], name: "index_game_feature_flags_on_key", unique: true
+    t.check_constraint "rules_version <> 3 OR state::text <> 'accepted'::text AND state::text <> 'refused'::text AND (ending IS NOT NULL) = (state::text = 'finished'::text) AND (ending IS NULL OR ending::text = 'points'::text OR ending::text = 'absence'::text OR ending::text = 'removed'::text) AND revealed_turns >= 0 AND revealed_turns <= 4 AND (state::text <> 'active'::text OR revealed_turns < 4) AND (mode::text = 'deferred'::text) = (turn_days IS NOT NULL) AND (turn_days IS NULL OR turn_days >= 1 AND turn_days <= 3)", name: "game_duels_lanes_v3_check"
+    t.check_constraint "rules_version <> 3 OR state::text <> 'active'::text AND state::text <> 'finished'::text OR started_at IS NOT NULL AND COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) >= 8 AND COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) <= 12 AND COALESCE(cardinality(challenger_draw_order), 0) = COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) AND COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0) >= 8 AND COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0) <= 12 AND COALESCE(cardinality(opponent_draw_order), 0) = COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0)", name: "game_duels_started_lanes_v3_check"
+    t.check_constraint "rules_version <> 4 OR state::text <> 'accepted'::text AND state::text <> 'refused'::text AND (ending IS NOT NULL) = (state::text = 'finished'::text) AND (ending IS NULL OR ending::text = 'points'::text OR ending::text = 'spent'::text OR ending::text = 'absence'::text OR ending::text = 'removed'::text) AND revealed_turns >= 0 AND revealed_turns <= 200 AND (state::text <> 'active'::text OR revealed_turns < 200) AND (mode::text = 'deferred'::text) = (turn_days IS NOT NULL) AND (turn_days IS NULL OR turn_days >= 1 AND turn_days <= 3)", name: "game_duels_season_check"
+    t.check_constraint "rules_version <> 4 OR state::text <> 'active'::text AND state::text <> 'finished'::text OR started_at IS NOT NULL AND COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) >= 15 AND COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) <= 15 AND COALESCE(cardinality(challenger_draw_order), 0) = COALESCE(\nCASE\n    WHEN jsonb_typeof(challenger_cards) = 'array'::text THEN jsonb_array_length(challenger_cards)\n    ELSE NULL::integer\nEND, 0) AND COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0) >= 15 AND COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0) <= 15 AND COALESCE(cardinality(opponent_draw_order), 0) = COALESCE(\nCASE\n    WHEN jsonb_typeof(opponent_cards) = 'array'::text THEN jsonb_array_length(opponent_cards)\n    ELSE NULL::integer\nEND, 0)", name: "game_duels_started_season_check"
+    t.check_constraint "state::text = 'challenged'::text OR state::text = 'accepted'::text OR state::text = 'cancelled'::text OR state::text = 'refused'::text OR state::text = 'lapsed'::text OR state::text = 'active'::text OR state::text = 'finished'::text", name: "game_duels_state_check"
   end
 
   create_table "game_feed_entries", force: :cascade do |t|
@@ -656,10 +843,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.bigint "listing_id"
     t.jsonb "moves"
     t.bigint "order_id"
+    t.string "service"
+    t.integer "grade", limit: 2
+    t.integer "season_number"
     t.index ["kind", "notable", "occurred_at"], name: "index_game_feed_entries_on_kind_and_notable_and_occurred_at"
+    t.index ["kind"], name: "index_game_feed_entries_one_reorganisation", unique: true, where: "((kind)::text = 'reorganisation'::text)"
     t.index ["listing_id"], name: "index_game_feed_entries_one_sale_per_listing", unique: true, where: "((kind)::text = 'sale'::text)"
     t.index ["notable", "occurred_at", "id"], name: "index_game_feed_entries_on_notable_and_occurred_at_and_id"
-    t.index ["occurred_at"], name: "index_game_feed_entries_one_duel_stats_per_week", unique: true, where: "((kind)::text = 'duel_stats'::text)"
     t.index ["occurred_at"], name: "index_game_feed_entries_one_verdict_per_week", unique: true, where: "((kind)::text = 'verdict'::text)"
     t.index ["order_id"], name: "index_game_feed_entries_one_sale_per_order", unique: true, where: "((kind)::text = 'sale'::text)"
     t.index ["pack_id", "position"], name: "index_game_feed_entries_on_pack_id_and_position", unique: true
@@ -668,13 +858,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["player_id"], name: "index_game_feed_entries_on_player_id"
     t.index ["token"], name: "index_game_feed_entries_on_token", unique: true
     t.index ["trade_id"], name: "index_game_feed_entries_on_trade_id", unique: true, where: "(trade_id IS NOT NULL)"
-    t.check_constraint "(kind::text = 'duel_stats'::text) = (player_id IS NULL) AND (kind::text = 'duel_stats'::text) = (moves IS NOT NULL)", name: "game_feed_entries_duel_stats_check"
+    t.check_constraint "(kind::text = 'nomination'::text) = (season_number IS NOT NULL)", name: "game_feed_entries_nomination_check"
+    t.check_constraint "(kind::text = 'promotion'::text) = (service IS NOT NULL AND grade IS NOT NULL)", name: "game_feed_entries_promotion_check"
     t.check_constraint "(kind::text = 'pull'::text OR kind::text = 'discovery'::text) = (pack_id IS NOT NULL AND \"position\" IS NOT NULL)", name: "game_feed_entries_pack_check"
+    t.check_constraint "(kind::text = 'reorganisation'::text OR kind::text = 'nomination'::text) = (player_id IS NULL)", name: "game_feed_entries_player_check"
     t.check_constraint "(kind::text = 'sale'::text) = (listing_id IS NOT NULL OR order_id IS NOT NULL) AND (listing_id IS NULL OR order_id IS NULL)", name: "game_feed_entries_sale_reference_check"
-    t.check_constraint "(kind::text = 'set'::text) = (set_id IS NOT NULL AND tier IS NOT NULL AND set_count IS NOT NULL) AND (kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'duel_stats'::text) = (card_season_id IS NULL) AND (kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'duel_stats'::text) = (rarity IS NULL)", name: "game_feed_entries_set_check"
+    t.check_constraint "(kind::text = 'set'::text) = (set_id IS NOT NULL AND tier IS NOT NULL AND set_count IS NOT NULL) AND (kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'promotion'::text OR kind::text = 'reorganisation'::text OR kind::text = 'nomination'::text) = (card_season_id IS NULL) AND (kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'promotion'::text OR kind::text = 'reorganisation'::text OR kind::text = 'nomination'::text) = (rarity IS NULL)", name: "game_feed_entries_set_v3_check"
     t.check_constraint "(kind::text = 'trade'::text) = (trade_id IS NOT NULL AND partner_id IS NOT NULL AND partner_card_season_id IS NOT NULL)", name: "game_feed_entries_trade_check"
     t.check_constraint "(tier IS NULL OR tier::text = 'bronze'::text OR tier::text = 'silver'::text OR tier::text = 'gold'::text OR tier::text = 'novice'::text OR tier::text = 'apprentice'::text OR tier::text = 'adept'::text OR tier::text = 'expert'::text OR tier::text = 'master'::text OR tier::text = 'complete'::text) AND (set_count IS NULL OR set_count > 0)", name: "game_feed_entries_tier_check"
-    t.check_constraint "kind::text = 'pull'::text OR kind::text = 'discovery'::text OR kind::text = 'trade'::text OR kind::text = 'repost'::text OR kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'sale'::text OR kind::text = 'duel_stats'::text", name: "game_feed_entries_kind_check"
+    t.check_constraint "kind::text = 'pull'::text OR kind::text = 'discovery'::text OR kind::text = 'trade'::text OR kind::text = 'repost'::text OR kind::text = 'set'::text OR kind::text = 'verdict'::text OR kind::text = 'sale'::text OR kind::text = 'promotion'::text OR kind::text = 'reorganisation'::text OR kind::text = 'nomination'::text", name: "game_feed_entries_kind_v3_check"
     t.check_constraint "rarity >= 1 AND rarity <= 5", name: "game_feed_entries_rarity_check"
   end
 
@@ -719,9 +911,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "duel_packs", default: 0, null: false
+    t.integer "pixel_packs", default: 0, null: false
     t.index ["player_id", "week_start"], name: "index_game_fortunes_on_player_id_and_week_start", unique: true, nulls_not_distinct: true
     t.index ["week_start", "z_score", "player_id"], name: "index_game_fortunes_on_week_start_and_z_score_and_player_id", order: { z_score: :desc }
-    t.check_constraint "regular_packs >= 0 AND bonus_packs >= 0 AND reward_packs >= 0 AND duel_packs >= 0", name: "game_fortunes_packs_check"
+    t.check_constraint "regular_packs >= 0 AND bonus_packs >= 0 AND reward_packs >= 0 AND duel_packs >= 0 AND pixel_packs >= 0", name: "game_fortunes_packs_check"
     t.check_constraint "variance >= 0::double precision", name: "game_fortunes_variance_check"
     t.check_constraint "week_start IS NULL OR EXTRACT(isodow FROM week_start) = 1::numeric", name: "game_fortunes_week_start_monday_check"
   end
@@ -839,6 +1032,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.bigint "price", null: false
     t.datetime "created_at", null: false
     t.index ["card_season_id"], name: "index_game_market_archive_withdrawals_on_card_season_id"
+    t.index ["player_id", "created_at"], name: "index_game_market_archive_withdrawals_on_player_and_time"
     t.index ["player_id", "purchase_token"], name: "index_game_market_archive_withdrawals_uniqueness", unique: true
     t.check_constraint "price > 0", name: "game_market_archive_withdrawals_price_check"
   end
@@ -925,7 +1119,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
 
   create_table "game_market_listings", force: :cascade do |t|
     t.string "token", null: false
-    t.bigint "seller_id", null: false
+    t.bigint "seller_id"
     t.bigint "card_season_id", null: false
     t.bigint "settings_id", null: false
     t.bigint "starting_price", null: false
@@ -940,6 +1134,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "average_after_sale"
+    t.index ["card_season_id", "ends_at"], name: "index_game_market_listings_open_card_season", where: "((status)::text = 'open'::text)"
     t.index ["card_season_id", "sold_at"], name: "index_game_market_listings_sold_card_season", where: "((status)::text = 'sold'::text)"
     t.index ["current_price", "id"], name: "index_game_market_listings_open_current_price", where: "((status)::text = 'open'::text)"
     t.index ["ends_at"], name: "index_game_market_listings_open_ends_at", where: "((status)::text = 'open'::text)"
@@ -965,9 +1160,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["order_id"], name: "index_game_market_notices_on_order_id"
     t.index ["player_id", "listing_id"], name: "index_game_market_notices_on_player_and_listing_alone", unique: true, where: "(order_id IS NULL)"
     t.index ["player_id", "order_id"], name: "index_game_market_notices_listed_above_order", unique: true, where: "((kind)::text = 'listed_above_order'::text)"
-    t.index ["player_id", "order_id"], name: "index_game_market_notices_order_end", unique: true, where: "((kind)::text = ANY (ARRAY[('order_served'::character varying)::text, ('order_expired'::character varying)::text]))"
+    t.index ["player_id", "order_id"], name: "index_game_market_notices_order_end", unique: true, where: "((kind)::text = ANY (ARRAY[('order_served'::character varying)::text, ('order_expired'::character varying)::text, ('order_leads'::character varying)::text, ('order_beaten'::character varying)::text]))"
     t.check_constraint "amount IS NULL OR amount >= 0", name: "game_market_notices_amount_check"
-    t.check_constraint "kind::text ~ '^(outbid|won|sold|unsold|lead_voided|withdrawn|wanted|order_served|order_expired|listed_above_order)$'::text", name: "game_market_notices_kind_check"
+    t.check_constraint "kind::text ~ '^(outbid|won|sold|unsold|lead_voided|withdrawn|wanted|order_served|order_expired|listed_above_order|order_leads|order_beaten)$'::text", name: "game_market_notices_kind_check"
     t.check_constraint "listing_id IS NOT NULL OR order_id IS NOT NULL", name: "game_market_notices_subject_check"
   end
 
@@ -985,15 +1180,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.bigint "average_after_sale"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "listing_id"
     t.index ["card_id", "price", "created_at", "id"], name: "index_game_market_orders_open_best_price", order: { price: :desc }, where: "((status)::text = 'open'::text)"
     t.index ["expires_at"], name: "index_game_market_orders_open_expires_at", where: "((status)::text = 'open'::text)"
+    t.index ["listing_id"], name: "index_game_market_orders_on_listing_id"
     t.index ["player_id", "card_id"], name: "index_game_market_orders_one_open_per_card", unique: true, where: "((status)::text = 'open'::text)"
     t.index ["player_id"], name: "index_game_market_orders_on_player_id"
     t.index ["served_card_season_id", "served_at"], name: "index_game_market_orders_served", where: "((status)::text = 'served'::text)"
     t.index ["token"], name: "index_game_market_orders_on_token", unique: true
     t.check_constraint "(seller_id IS NOT NULL) = (status::text = 'served'::text) AND (served_card_season_id IS NOT NULL) = (status::text = 'served'::text) AND (served_at IS NOT NULL) = (status::text = 'served'::text) AND (average_after_sale IS NOT NULL) = (status::text = 'served'::text)", name: "game_market_orders_served_check"
     t.check_constraint "price > 0", name: "game_market_orders_price_check"
-    t.check_constraint "status::text ~ '^(open|served|expired|cancelled|withdrawn)$'::text", name: "game_market_orders_status_check"
+    t.check_constraint "status::text ~ '^(open|served|expired|cancelled|withdrawn|bid|beaten)$'::text", name: "game_market_orders_status_check"
   end
 
   create_table "game_market_pending_wanted_refreshes", id: false, force: :cascade do |t|
@@ -1063,14 +1260,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.bigint "slot_price_custom_set_10", default: 5000, null: false
     t.bigint "slot_price_deck_4", default: 1000, null: false
     t.bigint "slot_price_deck_5", default: 2000, null: false
+    t.integer "archive_list_size", default: 20, null: false
+    t.bigint "slot_price_sale_6", default: 500, null: false
+    t.bigint "slot_price_sale_7", default: 1000, null: false
+    t.bigint "slot_price_sale_8", default: 2000, null: false
+    t.bigint "slot_price_sale_9", default: 3000, null: false
+    t.bigint "slot_price_sale_10", default: 5000, null: false
     t.index ["author_id"], name: "index_game_market_settings_on_author_id"
     t.index ["replaces_id"], name: "index_game_market_settings_on_replaces_id", unique: true
     t.index ["token"], name: "index_game_market_settings_on_token", unique: true
-    t.check_constraint "archive_price_common IS NULL OR archive_price_common >= minimum_price_common", name: "game_market_settings_archive_price_common_check"
-    t.check_constraint "archive_price_epic IS NULL OR archive_price_epic >= minimum_price_epic", name: "game_market_settings_archive_price_epic_check"
-    t.check_constraint "archive_price_legendary IS NULL OR archive_price_legendary >= minimum_price_legendary", name: "game_market_settings_archive_price_legendary_check"
-    t.check_constraint "archive_price_rare IS NULL OR archive_price_rare >= minimum_price_rare", name: "game_market_settings_archive_price_rare_check"
-    t.check_constraint "archive_price_uncommon IS NULL OR archive_price_uncommon >= minimum_price_uncommon", name: "game_market_settings_archive_price_uncommon_check"
     t.check_constraint "commission_basis_points >= 0 AND commission_basis_points <= 2500", name: "game_market_settings_commission_check"
     t.check_constraint "daily_cap > 0 AND increment_basis_points > 0 AND soft_close_seconds > 0", name: "game_market_settings_positive_check"
     t.check_constraint "preselected_duration_hours = duration_short_hours OR preselected_duration_hours = duration_medium_hours OR preselected_duration_hours = duration_long_hours", name: "game_market_settings_preselected_check"
@@ -1133,8 +1331,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["season_id"], name: "index_game_packs_on_season_id"
     t.index ["token"], name: "index_game_packs_on_token", unique: true
     t.check_constraint "(kind::text = 'duel'::text) = (duel_day IS NOT NULL)", name: "game_packs_duel_day_check"
-    t.check_constraint "array_ndims(card_season_ids) = 1 AND cardinality(card_season_ids) >= 1 AND array_position(card_season_ids, NULL::bigint) IS NULL AND (kind::text <> 'regular'::text OR cardinality(card_season_ids) = 5) AND (kind::text <> 'bonus'::text OR cardinality(card_season_ids) = 3) AND (kind::text <> 'duel'::text OR cardinality(card_season_ids) = 3)", name: "game_packs_card_season_ids_check"
-    t.check_constraint "kind::text = 'regular'::text OR kind::text = 'bonus'::text OR kind::text = 'reward'::text OR kind::text = 'duel'::text", name: "game_packs_kind_check"
+    t.check_constraint "array_ndims(card_season_ids) = 1 AND cardinality(card_season_ids) >= 1 AND array_position(card_season_ids, NULL::bigint) IS NULL AND (kind::text <> 'regular'::text OR cardinality(card_season_ids) = 5) AND (kind::text <> 'bonus'::text OR cardinality(card_season_ids) = 3) AND (kind::text <> 'duel'::text OR cardinality(card_season_ids) = 3) AND (kind::text <> 'pixel'::text OR cardinality(card_season_ids) = 3)", name: "game_packs_card_season_ids_check"
+    t.check_constraint "kind::text = 'regular'::text OR kind::text = 'bonus'::text OR kind::text = 'reward'::text OR kind::text = 'duel'::text OR kind::text = 'pixel'::text", name: "game_packs_kind_check"
     t.check_constraint "reveal_mode IS NULL OR reveal_mode::text = 'all'::text OR reveal_mode::text = 'one_by_one'::text", name: "game_packs_reveal_mode_values_check"
   end
 
@@ -1160,9 +1358,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "code_contribution_at"
     t.datetime "discord_member_at"
     t.datetime "discord_checked_at"
+    t.datetime "supporter_at"
+    t.datetime "game_decks_created_at"
+    t.boolean "avatar_animated", default: false, null: false
+    t.string "worn_service"
+    t.string "title_display", default: "post", null: false
+    t.datetime "services_rebalanced_at"
     t.index ["player_id"], name: "index_game_player_states_on_player_id", unique: true
     t.check_constraint "(active_title_kind IS NULL) = (active_title_key IS NULL) AND (active_title_key IS NULL) = (active_title_rank IS NULL)", name: "game_player_states_active_title_whole_check"
     t.check_constraint "exchanges_tab::text = 'friends'::text OR exchanges_tab::text = 'market'::text", name: "game_player_states_exchanges_tab_check"
+    t.check_constraint "title_display::text = 'post'::text OR title_display::text = 'none'::text OR title_display::text = 'staff'::text", name: "game_player_states_title_display_check"
+    t.check_constraint "worn_service::text = 'archives'::text OR worn_service::text = 'bourse'::text OR worn_service::text = 'exchanges'::text OR worn_service::text = 'exploration'::text OR worn_service::text = 'strategy'::text", name: "game_player_states_worn_service_check"
   end
 
   create_table "game_profile_visits", force: :cascade do |t|
@@ -1173,6 +1379,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["visited_id"], name: "index_game_profile_visits_on_visited_id"
   end
 
+  create_table "game_promotion_notices", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.string "service", null: false
+    t.integer "grade", limit: 2, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "service", "grade"], name: "index_game_promotion_notices_one_per_grade", unique: true
+    t.check_constraint "grade >= 2 AND grade <= 5", name: "game_promotion_notices_grade_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_promotion_notices_service_check"
+  end
+
   create_table "game_reaction_notices", force: :cascade do |t|
     t.bigint "feed_entry_id", null: false
     t.bigint "reactor_id", null: false
@@ -1180,6 +1397,104 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "updated_at", null: false
     t.index ["feed_entry_id", "reactor_id"], name: "index_game_reaction_notices_on_feed_entry_id_and_reactor_id", unique: true
     t.index ["reactor_id"], name: "index_game_reaction_notices_on_reactor_id"
+  end
+
+  create_table "game_referrals", force: :cascade do |t|
+    t.bigint "referrer_id", null: false
+    t.bigint "referee_id"
+    t.bigint "pack_id"
+    t.datetime "settled_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["pack_id"], name: "index_game_referrals_on_pack_id"
+    t.index ["referee_id"], name: "index_game_referrals_on_referee_id", unique: true
+    t.index ["referrer_id"], name: "index_game_referrals_on_referrer_id"
+  end
+
+  create_table "game_seat_notices", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.integer "season_number", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "season_number"], name: "index_game_seat_notices_on_player_id_and_season_number", unique: true
+    t.check_constraint "season_number > 0", name: "game_seat_notices_season_number_check"
+  end
+
+  create_table "game_service_grades", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.string "service", null: false
+    t.integer "grade", limit: 2, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "service"], name: "index_game_service_grades_on_player_id_and_service", unique: true
+    t.check_constraint "grade >= 2 AND grade <= 5", name: "game_service_grades_grade_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_grades_service_check"
+  end
+
+  create_table "game_service_seats", force: :cascade do |t|
+    t.string "service", null: false
+    t.integer "season_number", null: false
+    t.bigint "player_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id"], name: "index_game_service_seats_on_player_id"
+    t.index ["service", "season_number"], name: "index_game_service_seats_on_service_and_season_number", unique: true
+    t.check_constraint "season_number > 0", name: "game_service_seats_season_number_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_seats_service_check"
+  end
+
+  create_table "game_service_snapshots", force: :cascade do |t|
+    t.date "week_start", null: false
+    t.bigint "player_id", null: false
+    t.string "service", null: false
+    t.bigint "figure", null: false
+    t.integer "percentile", limit: 2, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "week_start", "service"], name: "idx_on_player_id_week_start_service_ba821dc4bb", unique: true
+    t.index ["week_start"], name: "index_game_service_snapshots_on_week_start"
+    t.check_constraint "figure >= 0", name: "game_service_snapshots_figure_check"
+    t.check_constraint "percentile >= 0 AND percentile <= 99", name: "game_service_snapshots_percentile_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_snapshots_service_check"
+  end
+
+  create_table "game_service_standings", force: :cascade do |t|
+    t.bigint "player_id", null: false
+    t.string "service", null: false
+    t.bigint "figure", null: false
+    t.integer "percentile", limit: 2, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id", "service"], name: "index_game_service_standings_on_player_id_and_service", unique: true
+    t.check_constraint "figure >= 0", name: "game_service_standings_figure_check"
+    t.check_constraint "percentile >= 0 AND percentile <= 99", name: "game_service_standings_percentile_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_standings_service_check"
+  end
+
+  create_table "game_service_threshold_snapshots", force: :cascade do |t|
+    t.date "week_start", null: false
+    t.string "service", null: false
+    t.integer "grade", limit: 2, null: false
+    t.bigint "value", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["week_start", "service", "grade"], name: "idx_on_week_start_service_grade_52821bf10f", unique: true
+    t.check_constraint "grade >= 2 AND grade <= 5", name: "game_service_threshold_snapshots_grade_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_threshold_snapshots_service_check"
+    t.check_constraint "value >= 1", name: "game_service_threshold_snapshots_value_check"
+  end
+
+  create_table "game_service_thresholds", force: :cascade do |t|
+    t.string "service", null: false
+    t.integer "grade", limit: 2, null: false
+    t.bigint "value", null: false
+    t.date "computed_on", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["service", "grade"], name: "index_game_service_thresholds_on_service_and_grade", unique: true
+    t.check_constraint "grade >= 2 AND grade <= 5", name: "game_service_thresholds_grade_check"
+    t.check_constraint "service::text = 'archives'::text OR service::text = 'bourse'::text OR service::text = 'exchanges'::text OR service::text = 'exploration'::text OR service::text = 'strategy'::text", name: "game_service_thresholds_service_check"
+    t.check_constraint "value >= 1", name: "game_service_thresholds_value_check"
   end
 
   create_table "game_set_tiers", force: :cascade do |t|
@@ -1249,7 +1564,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.index ["token"], name: "index_game_trades_on_token", unique: true
     t.check_constraint "low_player_id < high_player_id", name: "game_trades_order_check"
     t.check_constraint "proposer_id = low_player_id AND recipient_id = high_player_id OR proposer_id = high_player_id AND recipient_id = low_player_id", name: "game_trades_parties_check"
-    t.check_constraint "status::text = 'open'::text OR status::text = 'cancelled'::text OR status::text = 'declined'::text OR status::text = 'accepted'::text OR status::text = 'expired'::text", name: "game_trades_status_check"
+    t.check_constraint "status::text = 'open'::text OR status::text = 'cancelled'::text OR status::text = 'declined'::text OR status::text = 'accepted'::text OR status::text = 'expired'::text OR status::text = 'duelled'::text", name: "game_trades_status_check"
   end
 
   create_table "game_weekly_contributions", force: :cascade do |t|
@@ -1274,6 +1589,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
     t.datetime "updated_at", null: false
     t.index ["week_start"], name: "index_game_weekly_goals_on_week_start", unique: true
     t.check_constraint "target > 0 AND total >= 0", name: "game_weekly_goals_figures_check"
+  end
+
+  create_table "game_weekly_pioneers", force: :cascade do |t|
+    t.date "week_start", null: false
+    t.bigint "player_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["player_id"], name: "index_game_weekly_pioneers_on_player_id"
+    t.index ["week_start"], name: "index_game_weekly_pioneers_on_week_start", unique: true
   end
 
   create_table "steam_apps", force: :cascade do |t|
@@ -1342,6 +1666,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "accounts_identities", "accounts_players", column: "player_id"
   add_foreign_key "accounts_moderation_actions", "accounts_players", column: "player_id"
   add_foreign_key "accounts_moderation_actions", "accounts_players", column: "staff_id"
+  add_foreign_key "accounts_presences", "accounts_players", column: "player_id"
   add_foreign_key "accounts_push_devices", "accounts_players", column: "player_id"
   add_foreign_key "accounts_release_note_reads", "accounts_players", column: "player_id"
   add_foreign_key "accounts_release_note_reads", "accounts_release_notes", column: "release_note_id", on_delete: :cascade
@@ -1352,6 +1677,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "catalog_card_seasons", "catalog_cards", column: "card_id"
   add_foreign_key "catalog_card_seasons", "catalog_seasons", column: "season_id"
   add_foreign_key "catalog_card_texts", "catalog_cards", column: "card_id"
+  add_foreign_key "catalog_pixel_steps", "catalog_card_seasons", column: "card_season_id"
   add_foreign_key "catalog_roadmap_stories", "catalog_roadmap_milestones", column: "milestone_id"
   add_foreign_key "catalog_set_memberships", "catalog_card_seasons", column: "card_season_id"
   add_foreign_key "catalog_set_memberships", "catalog_sets", column: "set_id"
@@ -1360,8 +1686,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "catalog_share_images", "catalog_card_seasons", column: "card_season_id"
   add_foreign_key "catalog_staged_card_seasons", "catalog_cards", column: "card_id"
   add_foreign_key "catalog_tag_classifications", "catalog_themes", column: "theme_id"
+  add_foreign_key "catalog_unusable_pixel_covers", "catalog_card_seasons", column: "card_season_id"
   add_foreign_key "event_store_events_in_streams", "event_store_events", column: "event_id", primary_key: "event_id"
   add_foreign_key "game_achievement_unlocks", "accounts_players", column: "player_id"
+  add_foreign_key "game_arena_decks", "accounts_players", column: "player_id"
+  add_foreign_key "game_arena_ratings", "accounts_players", column: "player_id"
+  add_foreign_key "game_avatar_choices", "accounts_players", column: "player_id"
   add_foreign_key "game_bell_reads", "accounts_players", column: "player_id"
   add_foreign_key "game_capacity_slots", "accounts_players", column: "player_id"
   add_foreign_key "game_custom_set_games", "catalog_cards", column: "card_id"
@@ -1369,16 +1699,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "game_custom_sets", "accounts_players", column: "player_id"
   add_foreign_key "game_daily_bonus_claims", "accounts_players", column: "player_id"
   add_foreign_key "game_daily_bonus_claims", "game_packs", column: "pack_id"
+  add_foreign_key "game_daily_pixel_plays", "accounts_players", column: "player_id"
+  add_foreign_key "game_daily_pixel_plays", "game_daily_pixels", column: "puzzle_id"
+  add_foreign_key "game_daily_pixel_plays", "game_packs", column: "capsule_pack_id"
+  add_foreign_key "game_daily_pixels", "catalog_card_seasons", column: "card_season_id"
+  add_foreign_key "game_daily_pixels", "catalog_seasons", column: "season_id"
   add_foreign_key "game_deck_cards", "catalog_card_seasons", column: "card_season_id"
   add_foreign_key "game_deck_cards", "catalog_cards", column: "card_id"
   add_foreign_key "game_deck_cards", "game_decks", column: "deck_id", on_delete: :cascade
   add_foreign_key "game_decks", "accounts_players", column: "player_id"
+  add_foreign_key "game_duel_notices", "accounts_players", column: "player_id"
+  add_foreign_key "game_duel_notices", "game_duels", column: "duel_id"
+  add_foreign_key "game_duel_placements", "game_duels", column: "duel_id"
   add_foreign_key "game_duel_rounds", "catalog_card_seasons", column: "answer_card_season_id"
   add_foreign_key "game_duel_rounds", "catalog_card_seasons", column: "caller_card_season_id"
   add_foreign_key "game_duel_rounds", "game_duels", column: "duel_id"
   add_foreign_key "game_duel_seats", "accounts_players", column: "player_id"
   add_foreign_key "game_duel_seats", "game_duels", column: "duel_id"
-  add_foreign_key "game_duel_stats", "catalog_card_seasons", column: "card_season_id"
+  add_foreign_key "game_duel_seum", "accounts_players", column: "opponent_id"
+  add_foreign_key "game_duel_seum", "accounts_players", column: "player_id"
+  add_foreign_key "game_duel_seum", "game_duels", column: "held_by_id"
+  add_foreign_key "game_duel_shots", "game_duels", column: "duel_id"
+  add_foreign_key "game_duel_stakes", "catalog_card_seasons", column: "card_season_id"
+  add_foreign_key "game_duel_stakes", "game_duels", column: "duel_id"
+  add_foreign_key "game_duels", "game_trades", column: "trade_id"
   add_foreign_key "game_feed_entries", "accounts_players", column: "partner_id"
   add_foreign_key "game_feed_entries", "accounts_players", column: "player_id"
   add_foreign_key "game_feed_entries", "catalog_card_seasons", column: "partner_card_season_id"
@@ -1429,6 +1773,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "game_market_orders", "accounts_players", column: "seller_id"
   add_foreign_key "game_market_orders", "catalog_card_seasons", column: "served_card_season_id"
   add_foreign_key "game_market_orders", "catalog_cards", column: "card_id"
+  add_foreign_key "game_market_orders", "game_market_listings", column: "listing_id"
   add_foreign_key "game_market_orders", "game_market_settings", column: "settings_id"
   add_foreign_key "game_market_pending_wanted_refreshes", "accounts_players", column: "player_id"
   add_foreign_key "game_market_settings", "accounts_players", column: "author_id"
@@ -1443,8 +1788,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "game_player_states", "accounts_players", column: "player_id"
   add_foreign_key "game_profile_visits", "accounts_players", column: "viewer_id"
   add_foreign_key "game_profile_visits", "accounts_players", column: "visited_id"
+  add_foreign_key "game_promotion_notices", "accounts_players", column: "player_id"
   add_foreign_key "game_reaction_notices", "accounts_players", column: "reactor_id"
   add_foreign_key "game_reaction_notices", "game_feed_entries", column: "feed_entry_id", on_delete: :cascade
+  add_foreign_key "game_referrals", "accounts_players", column: "referee_id"
+  add_foreign_key "game_referrals", "accounts_players", column: "referrer_id"
+  add_foreign_key "game_referrals", "game_packs", column: "pack_id"
+  add_foreign_key "game_seat_notices", "accounts_players", column: "player_id"
+  add_foreign_key "game_service_grades", "accounts_players", column: "player_id"
+  add_foreign_key "game_service_seats", "accounts_players", column: "player_id"
+  add_foreign_key "game_service_snapshots", "accounts_players", column: "player_id"
+  add_foreign_key "game_service_standings", "accounts_players", column: "player_id"
   add_foreign_key "game_set_tiers", "accounts_players", column: "player_id"
   add_foreign_key "game_set_tiers", "game_packs", column: "pack_id", on_delete: :cascade
   add_foreign_key "game_showcase_entries", "accounts_players", column: "player_id"
@@ -1458,6 +1812,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_100002) do
   add_foreign_key "game_trades", "accounts_players", column: "proposer_id"
   add_foreign_key "game_trades", "accounts_players", column: "recipient_id"
   add_foreign_key "game_weekly_contributions", "accounts_players", column: "player_id"
+  add_foreign_key "game_weekly_pioneers", "accounts_players", column: "player_id"
   add_foreign_key "steam_apps", "steam_import_runs", column: "details_run_id"
   add_foreign_key "steam_apps", "steam_import_runs", column: "import_run_id"
   add_foreign_key "steam_apps", "steam_import_runs", column: "reviewed_run_id"

@@ -1,12 +1,16 @@
 require "test_helper"
 require_relative "../support/game_packs"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/game/test/support/friendships"
+require_relative "../../app/domains/accounts/test/support/player_records"
 
 # The Flukeometer, a dashboard of this week's or every ranked player, and
 # the Fortune section of a profile, both readable without an account.
 class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
   include GamePacks
   include SteamSignIn
+  include Friendships
+  include PlayerRecords
 
   setup do
     @player = accounts_players(:player)
@@ -19,13 +23,10 @@ class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
   end
 
   def stranger(name)
-    Accounts::Player.create!(steam_id: "76561197960400#{name.sum % 1000}", persona_name: name)
+    create_player(steam_id: "76561197960400#{name.sum % 1000}", persona_name: name)
   end
 
-  def befriend(first, second)
-    low, high = [ first.id, second.id ].minmax
-    Game::Friendship.create!(low_player_id: low, high_player_id: high)
-  end
+  def befriend(first, second) = make_friends(first, second)
 
   test "the week's board has one line per player: rank, name, Privileged badge and label, a count per rarity, capsules and the luck last" do
     open_cards(@player, 5)
@@ -68,7 +69,8 @@ class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
       assert_select ".player-row__luck .player-row__share-value", "100%"
     end
     assert_select "dialog#player-card-#{@player.token} turbo-frame[src=?][loading=lazy]", brother_summary_path(locale: :en, token: @player.token)
-    assert_select "dialog.modal", 1
+    assert_select "dialog.modal:not(#service-star-sheet):not(#confirm-dialog)", 1
+    assert_select "dialog#service-star-sheet", 1
     assert_select "[style]", false
   end
 
@@ -124,7 +126,7 @@ class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
 
     assert_select ".player-row__name--hidden", "Private member"
     assert_select ".player-row__rarity dd", text: "–", count: 5
-    assert_select "dialog.modal", false
+    assert_select "dialog.modal:not(#confirm-dialog)", false
 
     sign_in(friend)
     get fortune_register_path(locale: :en)
@@ -173,6 +175,20 @@ class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
     assert_select ".register__mine", false
   end
 
+  test "the period and order switches reload only the register's frame, overview included, and advance the address" do
+    open_cards(@player, 3)
+    sign_in(@player)
+
+    get fortune_register_path(locale: :en)
+
+    assert_select "section.register > turbo-frame#fortune-register[target=_top][data-controller=frame-focus]" do
+      assert_select ".register__overview"
+      assert_select ".register__board"
+      assert_select ".register__periods a[data-turbo-frame=fortune-register][data-turbo-action=advance]", 2
+      assert_select ".register__sorts a[data-turbo-frame=fortune-register][data-turbo-action=advance]", 2
+    end
+  end
+
   test "an old last-week link reads this week" do
     travel_to(1.week.ago) { open_cards(@player, 3) }
 
@@ -206,9 +222,26 @@ class FortuneRegistersControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a profile's odds table shows the Pixel capsule row as varying, with a note, and the other rows as before" do
+    open_cards(@player, 5)
+    create_pack(@player, kind: :pixel, cards: [ fixture_tier_ids[4] ] * 3, available_at: 1.minute.ago)
+    Game::OpenPack.new.call(player: @player).value!
+
+    get brother_path(locale: :en, token: @player.token)
+
+    assert_select ".fortune-odds tbody tr", 5
+    assert_select ".fortune-odds tbody tr:last-of-type" do
+      assert_select "th", "Pixel capsules"
+      assert_select "td", text: "Varies", count: 2
+    end
+    assert_select ".fortune-odds tbody tr:first-of-type td:nth-of-type(2)", /\A\d+\.\d{2}\z/
+    assert_select ".fortune-odds .fortune-odds__intro", count: 2
+    assert_select ".fortune-odds tbody tr:nth-of-type(5) th", "Pixel capsules"
+  end
+
   test "a player's card for the dialog: name, Add friend for a stranger, the week's share and rarities, then a link to the full profile" do
     open_cards(@player, 5)
-    sign_in(Accounts::Player.create!(steam_id: "76561197960400102", persona_name: "Stranger"))
+    sign_in(create_player(steam_id: "76561197960400102", persona_name: "Stranger"))
 
     get brother_summary_path(locale: :en, token: @player.token)
 

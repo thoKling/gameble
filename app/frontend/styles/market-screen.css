@@ -101,6 +101,7 @@ a.market-screen__chip:hover {
 
 @media (max-width: 719px) {
   .market-screen__chips {
+    position: relative;
     overflow: auto hidden;
     scrollbar-width: none;
     margin-bottom: calc(-1 * var(--space-unit));
@@ -113,4 +114,9 @@ a.market-screen__chip:hover {
     flex: 0 0 auto;
     scroll-margin-inline: var(--space-8);
   }
+}
+
+.market-screen .tabs__panel > turbo-frame,
+.market-shop > turbo-frame {
+  display: contents;
 }

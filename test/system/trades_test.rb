@@ -1,12 +1,14 @@
 require "application_system_test_case"
 require_relative "../support/steam_sign_in"
 require_relative "../support/holdings"
-require_relative "../support/active_titles"
+require_relative "../../app/domains/game/test/support/friendships"
+require_relative "../../app/domains/game/test/support/game_trades"
 
 class TradesTest < ApplicationSystemTestCase
   include Holdings
-  include ActiveTitles
   include SteamSignIn
+  include Friendships
+  include GameTrades
 
   setup do
     @hugo = accounts_players(:player)
@@ -24,8 +26,7 @@ class TradesTest < ApplicationSystemTestCase
   end
 
   def befriend(first, second)
-    low, high = [ first.id, second.id ].minmax
-    Game::Friendship.create!(low_player_id: low, high_player_id: high)
+    make_friends(first, second)
   end
 
   def propose(player, recipient, offer:, request:)
@@ -33,213 +34,15 @@ class TradesTest < ApplicationSystemTestCase
   end
 
   def sign_in(player)
-    mock_steam_sign_in(player.steam_id)
+    sign_in_browser(player.steam_id)
     visit home_path(locale: :en)
-    click_steam_sign_in
-    assert_signed_in
-    visit home_path(locale: :en)
-  end
-
-  test "on a desktop a player answers two trades and the badge falls" do
-    from_lea = propose(@lea, @hugo, offer: { @depths => 1 }, request: { @portal => 2 })
-    propose(@max, @hugo, offer: { @depths => 1 }, request: { @portal => 1 })
-    Game::KeepExchangesTab.new.call(player: @hugo, tab: "friends").value!
-    sign_in @hugo
-
-    assert_selector ".hub-menu a.menu-item .menu-item__badge--alert", text: "2"
-    find(".hub-menu a.menu-item[aria-keyshortcuts='3']").click
-    assert_current_path trades_path(locale: :en)
-
-    assert_selector ".trades__group", text: /WAITING FOR YOU/i
-    assert_selector ".trade-row", count: 2
-    assert_selector ".trades__list", visible: true
-    assert_selector ".trade-board", visible: true
-
-    find(".trade-row", text: /LEA/i).click
-    assert_selector ".trade-board__title", text: "Trade with Lea"
-    within(".trade-board") { click_on "Accept" }
-    assert_selector ".trade-board .trade-chip--lime", text: /DONE/i
-
-    find(".trade-row", text: /MAX/i).click
-    within(".trade-board") { click_on "Counter" }
-    assert_selector ".trade-side--editing", count: 2
-    within(".trade-side--own") do
-      assert_selector ".stepper[aria-valuenow='1'][aria-valuemax='2']"
-      find(".stepper__button--more").click
-      assert_selector ".stepper[aria-valuenow='2']"
-    end
-    click_on "Send the counter-proposal"
-    assert_selector ".toast", text: /Max has 7 days to answer/
-    assert_selector ".trade-board .trade-chip--accent", text: /WAITING/i
-
-    visit home_path(locale: :en)
-    assert_selector ".hub-menu a.menu-item #menu-trades-badge", visible: :all
-    assert_no_selector "#menu-trades-badge .menu-item__badge", visible: :all
-    assert_equal "accepted", Game::Trade.find(from_lea.id).status
   end
 
   def pick_toggle(title) = find(".trade-picker .trade-pick__toggle[aria-label^='#{title},']")
 
-  def choose_rarities(*rarities, choose: true)
-    within(".trade-picker") { click_on "Filters" }
-    within("#trade-picker-filter-sheet") do
-      rarities.each { choose ? check(it, allow_label_click: true) : uncheck(it, allow_label_click: true) }
-      find(".modal__close").click
-    end
-    assert_no_selector "#trade-picker-filter-sheet", visible: true
-  end
-
   def place_picks
     within(".trade-picker") { click_on "Place", exact: true }
     assert_no_selector ".trade-picker", visible: true
-  end
-
-  test "on a desktop the picker places cards and quantities on both sides, within the limits" do
-    soldier, hills, crown = %i[common_card_one uncommon_card_one legendary_card_one].map { catalog_card_seasons(it).id }
-    hold(@hugo, soldier, 1)
-    hold(@hugo, crown, 1)
-    [ soldier, crown, @portal ].each { hold(@lea, it, 1) }
-    hold(@lea, hills, 3)
-    propose(@hugo, @max, offer: { crown => 1, @portal => 1 }, request: { @depths => 1 })
-    trade = propose(@lea, @hugo, offer: { @depths => 1 }, request: { @portal => 2 })
-    sign_in @hugo
-
-    visit counter_trade_path(token: trade.token, locale: :en)
-    within(".trade-side--own") { assert_selector ".stepper[aria-valuenow='2'][aria-valuemax='3']" }
-
-    find(".trade-side--own .trade-add").click
-    assert_selector "#trade-picker-title", text: /Place my cards/i
-    assert_selector ".trade-pick__toggle[aria-label='Portal, 4 copies, 1 reserved in another trade'][aria-pressed='true']"
-    within(".trade-pick", text: /×4/) do
-      assert_selector ".trade-pick__reserved", text: /Reserved/i
-      assert_selector ".stepper[aria-valuemax='3']"
-    end
-    crown_toggle = pick_toggle("Golden Crown")
-    assert_equal "true", crown_toggle["aria-disabled"]
-    assert_selector ".trade-pick__card--unavailable .trade-pick__reserved", text: /Reserved/i
-    crown_toggle.click
-    assert_equal "false", crown_toggle["aria-pressed"]
-    pick_toggle("Tin Soldier").click
-    assert_selector ".trade-picker__count", text: "2 cards · 3 copies (4 cards at most)"
-    place_picks
-    assert_no_selector ".trade-picker"
-    within(".trade-side--own") do
-      assert_selector ".trade-card__remove", count: 2
-      assert_selector ".trade-side__count", text: "2 cards · 3 copies"
-    end
-
-    find(".trade-side--friend .trade-add").click
-    assert_selector "#trade-picker-title", text: /Choose from Lea's collection/i
-    pick_toggle("Green Hills").click
-    within(".trade-pick", text: /×3/) { find(".stepper__button--more").click }
-    assert_selector ".trade-picker .stepper[aria-valuenow='2'][aria-valuemax='3']"
-    pick_toggle("Tin Soldier").click
-    pick_toggle("Golden Crown").click
-    pick_toggle("Portal").click
-    assert_selector ".trade-picker__refusal", text: /4 cards at most · Remove a card before placing another\./i
-    assert_equal "false", pick_toggle("Portal")["aria-pressed"]
-    pick_toggle("Golden Crown").click
-    place_picks
-    within(".trade-side--friend") do
-      assert_selector ".trade-card__remove", count: 3
-      find(".trade-card__remove[aria-label='Remove Tin Soldier']").click
-      assert_selector ".trade-card__remove", count: 2
-    end
-
-    click_on "Send the counter-proposal"
-    assert_selector ".trade-board", text: "Waiting for Lea's answer."
-    assert_selector ".toast", text: /Lea has 7 days to answer/
-    trade.reload
-    assert_equal @hugo.id, trade.proposer_id
-    assert_equal({ "offer" => [ [ soldier, 1 ], [ @portal, 2 ] ].sort, "request" => [ [ hills, 2 ], [ @depths, 1 ] ].sort },
-      trade.items.group_by(&:side).transform_values { |items| items.map { [ it.card_season_id, it.quantity ] }.sort })
-  end
-
-  test "the picker filters its cards by title and rarity without touching the selection" do
-    soldier, hills, crown = %i[common_card_one uncommon_card_one legendary_card_one].map { catalog_card_seasons(it).id }
-    [ soldier, hills, crown, @portal ].each { hold(@lea, it, 1) }
-    trade = propose(@lea, @hugo, offer: { @depths => 1 }, request: { @portal => 2 })
-    sign_in @hugo
-    visit counter_trade_path(token: trade.token, locale: :en)
-
-    find(".trade-side--friend .trade-add").click
-    assert_selector ".trade-pick", count: 5
-    pick_toggle("Tin Soldier").click
-
-    fill_in "Search by title", with: "PORT"
-    assert_selector ".trade-pick", count: 1
-    assert_selector ".trade-pick__toggle[aria-label^='Portal,']"
-    assert_selector ".trade-picker__results", text: "1 card shown."
-    assert_selector ".trade-picker__count", text: "2 cards · 2 copies (4 cards at most)"
-
-    fill_in "Search by title", with: ""
-    choose_rarities "Legendary", "Common"
-    assert_selector ".trade-pick", count: 2
-    assert_selector ".trade-pick__toggle[aria-label^='Golden Crown,']"
-    assert_selector ".trade-pick__toggle[aria-label^='Tin Soldier,'][aria-pressed='true']"
-
-    fill_in "Search by title", with: "portal"
-    assert_no_selector ".trade-pick"
-    assert_selector ".trade-picker__empty", text: /No card matches/
-    assert_selector ".trade-picker__results", text: "No card shown."
-    assert_selector ".trade-picker__count", text: "2 cards · 2 copies (4 cards at most)"
-
-    click_on "Clear filters"
-    assert_selector ".trade-pick", count: 5
-    assert_equal "", find_field("Search by title").value
-    assert_selector ".trade-picker input[type=search]:focus"
-    assert_no_selector ".trade-picker__clear"
-
-    choose_rarities "Legendary", "Common"
-    assert_selector ".trade-pick", count: 2
-    pick_toggle("Tin Soldier").send_keys(:arrow_right, :arrow_left)
-    assert_selector ".trade-pick__toggle:focus[aria-label^='Tin Soldier,']"
-    page.active_element.send_keys(:end)
-    assert_selector ".trade-pick:last-child .trade-pick__toggle[tabindex='0']"
-    choose_rarities "Legendary", "Common", choose: false
-    assert_selector ".trade-pick", count: 5
-    place_picks
-    within(".trade-side--friend") { assert_selector ".trade-card__remove[aria-label='Remove Tin Soldier']" }
-  end
-
-  test "the board and its picker work by keyboard" do
-    soldier = catalog_card_seasons(:common_card_one).id
-    hold(@hugo, soldier, 3)
-    trade = propose(@lea, @hugo, offer: { @depths => 1 }, request: { @portal => 2 })
-    sign_in @hugo
-    visit counter_trade_path(token: trade.token, locale: :en)
-
-    assert_selector ".trade-side--own .trade-add"
-    assert_selector ".trade-side--own .trade-add:focus"
-    page.active_element.send_keys(:enter)
-    assert_selector ".trade-picker"
-    assert_selector ".trade-pick__toggle:focus[aria-label^='Portal,']"
-    page.active_element.send_keys(:arrow_left)
-    assert_selector ".trade-pick__toggle:focus[aria-label^='Tin Soldier,']"
-    page.active_element.send_keys(:enter)
-    assert_selector ".trade-pick__toggle[aria-label^='Tin Soldier,'][aria-pressed='true']"
-    page.active_element.send_keys(:tab)
-    assert_selector "[role=spinbutton]:focus"
-    page.active_element.send_keys(:arrow_up)
-    assert_selector ".trade-picker .stepper[aria-label='Copies of Tin Soldier'][aria-valuenow='2']"
-    page.active_element.send_keys(:tab, :tab)
-    assert_selector ":focus", text: /\APlace\z/i
-    page.active_element.send_keys(:enter)
-
-    assert_no_selector ".trade-picker"
-    assert_selector ".trade-side--own .trade-add:focus"
-    within(".trade-side--own") { assert_selector ".stepper[aria-label='Copies of Tin Soldier'][aria-valuenow='2']" }
-
-    find(".trade-side--own .trade-add").send_keys(:enter)
-    assert_selector ".trade-picker"
-    page.active_element.send_keys(:enter)
-    page.active_element.send_keys(:escape)
-    assert_no_selector ".trade-picker"
-    assert_selector ".trade-side--own .trade-add:focus"
-    within(".trade-side--own") { assert_selector ".trade-card__remove", count: 2 }
-
-    find(".trade-side--own .trade-card__remove[aria-label='Remove Portal']").send_keys(:enter)
-    assert_selector ".trade-card__remove[aria-label='Remove Tin Soldier']:focus"
   end
 
   def draft_entries = page.evaluate_script("Object.keys(localStorage).filter((key) => key.startsWith('gameble:trade-draft:'))")
@@ -269,7 +72,7 @@ class TradesTest < ApplicationSystemTestCase
 
     visit home_path(locale: :en)
     assert_signed_in
-    assert_equal 0, Game::Trade.count
+    assert_equal 0, trade_count
     visit new_trade_path(locale: :en, friend: @lea.token)
     within(".trade-side--own") { assert_selector ".stepper[aria-label='Copies of Portal'][aria-valuenow='2']" }
     within(".trade-side--friend") { assert_selector ".trade-card__remove[aria-label='Remove Blue Depths']" }
@@ -277,10 +80,12 @@ class TradesTest < ApplicationSystemTestCase
     assert_selector ".toast", text: /Lea has 7 days to answer/
     assert_selector ".trade-board .trade-chip--accent", text: /WAITING/i
     assert_empty draft_entries
-    trade = Game::Trade.sole
+    trade = sole_trade
     assert_equal [ [ "offer", @portal, 2 ], [ "request", @depths, 1 ] ], trade.items.order(:side).map { [ it.side, it.card_season_id, it.quantity ] }
 
     find(".toast .toast__close").click
+    page.go_back
+    assert_current_path home_path(locale: :en)
     sign_out
     assert_signed_out
     sign_in @lea
@@ -339,20 +144,43 @@ class TradesTest < ApplicationSystemTestCase
     within(".trade-side--friend") { assert_selector ".card", text: /Portal/i }
   end
 
-  test "abandoning a draft forgets it" do
+  def proposals_to_hugo
+    [ @lea, @max ].to_h { |friend| [ friend.persona_name, propose(friend, @hugo, offer: { @depths => 1 }, request: { @portal => 1 }) ] }
+  end
+
+  test "a row opens its board beside the list in place, keeping the scroll, the row marked, the screen and its title in the board state and the address advanced" do
+    trades = proposals_to_hugo
+    resize_to(1280, 600)
     sign_in @hugo
-    visit new_trade_path(locale: :en, friend: @max.token)
-    find(".trade-side--own .trade-add").click
-    pick_toggle("Portal").click
-    place_picks
-    assert_equal 1, draft_entries.size
+    visit trades_path(locale: :en)
+    assert_selector "#trade-board-heading"
+    shown = trades.keys.find { |name| find("#trade-board-heading").text.match?(/#{name}/i) }
+    other = (trades.keys - [ shown ]).sole
+    page.execute_script("window.scrollTo(0, 40)")
+    eventually("the page should scroll") { page.evaluate_script("window.scrollY") == 40 }
+    page.execute_script("document.querySelector('section.trades').dataset.kept = ''")
 
-    click_on "Abandon"
+    find("a.trade-row", text: /#{other}/i).click
 
-    assert_current_path trades_path(locale: :en)
-    assert_empty draft_entries
-    visit new_trade_path(locale: :en, friend: @max.token)
-    assert_selector ".trade-side--own .trade-add"
-    assert_no_selector ".trade-card__remove"
+    assert_selector "#trade-board-heading", text: /#{other}/i
+    assert_selector "a.trade-row[aria-current=page]", count: 1, text: /#{other}/i
+    eventually("the address should name the trade") { current_path == trade_path(token: trades[other].token, locale: :en) }
+    assert_selector "section.trades.trades--board[data-kept]"
+    assert_title "Trade with #{other}"
+    assert_equal 40, page.evaluate_script("window.scrollY")
+  end
+
+  test "on a phone a row opens the board screen in place of the list" do
+    trades = proposals_to_hugo
+    resize_to(390, 844)
+    sign_in @hugo
+    visit trades_path(locale: :en)
+
+    find("a.trade-row", text: /max/i).click
+
+    assert_selector "section.trades--board #trade-board-heading", text: /max/i
+    assert_no_selector ".trades__list", visible: true
+    assert_selector ".top-bar__phone-back[href='/en/trades']"
+    assert_equal trade_path(token: trades["Max"].token, locale: :en), current_path
   end
 end

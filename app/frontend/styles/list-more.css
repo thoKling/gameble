@@ -1,0 +1,8 @@
+.list-more {
+  display: flex;
+  justify-content: center;
+}
+
+.list-more[hidden] {
+  display: none;
+}

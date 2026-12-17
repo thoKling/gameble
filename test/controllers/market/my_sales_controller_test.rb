@@ -3,12 +3,18 @@ require_relative "../../support/steam_sign_in"
 require_relative "../../support/holdings"
 require_relative "../../support/market"
 require_relative "../../support/market_listings"
+require_relative "../../support/market_row_pages"
+require_relative "../../../app/domains/market/test/support/market_auctions"
+require_relative "../../../app/domains/market/test/support/market_wallets"
 
 class Market::MySalesControllerTest < ActionDispatch::IntegrationTest
+  include MarketAuctions
   include Holdings
   include MarketListings
+  include MarketRowPages
   include MarketSettings
   include SteamSignIn
+  include MarketWallets
 
   setup do
     @seller = accounts_players(:player)
@@ -55,7 +61,7 @@ class Market::MySalesControllerTest < ActionDispatch::IntegrationTest
 
     sales
 
-    assert_select "#my-sales-in-progress-heading[tabindex='-1']", "IN PROGRESS"
+    assert_select "#my-sales-in-progress-heading[tabindex='-1']", /\AIN PROGRESS\s+1\z/
     assert_select "#my-sales-ended-heading[tabindex='-1']", "FINISHED"
     assert_select "section[aria-labelledby=my-sales-in-progress-heading] .market-row", 1
     assert_select "section[aria-labelledby=my-sales-ended-heading] .market-row", 1
@@ -106,13 +112,13 @@ class Market::MySalesControllerTest < ActionDispatch::IntegrationTest
     listing!(seller: @seller, card_season: @common)
 
     sales(landing: "ABC")
-    assert_select "[data-controller=row-focus][data-row-focus-landing-value=ABC]"
+    assert_select "[data-controller~=row-focus][data-row-focus-landing-value=ABC]"
 
     sales(landing: "")
-    assert_select "[data-controller=row-focus][data-row-focus-landing-value='']"
+    assert_select "[data-controller~=row-focus][data-row-focus-landing-value='']"
 
     sales
-    assert_select "[data-controller=row-focus]:not([data-row-focus-landing-value])"
+    assert_select "[data-controller~=row-focus]:not([data-row-focus-landing-value])"
   end
 
   test "the market screen draws the chips: links for a player, greyed for a visitor" do
@@ -143,7 +149,7 @@ class Market::MySalesControllerTest < ActionDispatch::IntegrationTest
     listing = listing!(seller: @seller, card_season: @common)
     sign_in(@seller)
 
-    assert_no_difference [ -> { Game::Market::Listing.count }, -> { Game::Market::LedgerEntry.count }, -> { Game::Holding.count } ] do
+    assert_no_difference [ -> { listing_count }, -> { ledger_entry_count }, -> { Game::HoldingFacts.call.count(:all) } ] do
       sales
     end
 
@@ -174,5 +180,94 @@ class Market::MySalesControllerTest < ActionDispatch::IntegrationTest
     sales
 
     assert_select "#market-suspended-banner", false
+  end
+
+  test "the summary counts the sales in progress against the seller's sale slots, a bought slot raising the limit, in both languages" do
+    2.times { listing!(seller: @seller, card_season: @rare) }
+    sign_in(@seller)
+
+    sales
+    assert_select ".market-summary__lead", "2 sales in progress out of 5, no bid yet."
+
+    fund!(@seller, 500)
+    Game::BuySlot.new.call(player: @seller, kind: :sale, slot: 6, settings_token: Game::Market::CurrentSettings.call.token).value!
+
+    sales
+    assert_select ".market-summary__lead", "2 sales in progress out of 6, no bid yet."
+
+    sales(locale: :fr)
+    assert_select ".market-summary__lead", "2 ventes en cours sur 6, aucune offre pour l'instant."
+  end
+
+  def row_tokens(selector) = css_select("#{selector} [data-row-token]").map { it["data-row-token"] }
+
+  test "more sales in progress than a page send one page of rows while the summary counts them all, the empty ended group saying so from the first page" do
+    open = Array.new(31) { |index| listing!(seller: @seller, card_season: @common, hours: index + 1) }
+    sign_in(@seller)
+
+    sales
+
+    assert_select ".market-summary__lead", "31 sales in progress out of 5, no bid yet."
+    assert_equal open.first(30).map(&:token), row_tokens("#my-sales-in-progress-rows")
+    assert_select "#my-sales-ended-heading", "FINISHED"
+    assert_select ".market-rows__empty", "No finished sale."
+    assert_select "#my-sales-pages[data-next-page-target=pages] a[rel=next][data-turbo-stream][href=?]", market_my_sales_path(locale: :en, page: 2), "Load more"
+    assert_select "[data-controller~=row-focus][data-controller~=next-page][data-action~='focusout->next-page#focusLeft']"
+    assert_select "dialog#cancel-#{open[29].token} input[name=landing][value=?]", open[30].token
+
+    sales(page: 2)
+    assert_response :success
+
+    get market_my_sales_path(locale: :en, page: 2), headers: ROW_PAGE_STREAM
+    assert_equal Mime[:turbo_stream], response.media_type
+    assert_equal [ open.last.token ], row_tokens("turbo-stream[action=append][target=my-sales-in-progress-rows]")
+    assert_select "turbo-stream .market-rows__heading, turbo-stream .market-rows__empty", false
+    assert_select ".market-summary", false
+    assert_select "turbo-stream[action=replace][target=my-sales-pages] nav[hidden]"
+    assert_no_match(/rel="next"/, response.body)
+  end
+
+  test "a page ending inside the in-progress group leaves the ended one to the next page, which starts it under its own heading" do
+    open = Array.new(3) { |index| listing!(seller: @seller, card_season: @common, hours: index + 1) }
+    ended = [ listing!(seller: @seller, card_season: @rare, status: "unsold", ends_at: 1.hour.ago), listing!(seller: @seller, card_season: @rare, status: "unsold", ends_at: 2.hours.ago) ]
+    sign_in(@seller)
+
+    with_row_page_size(2) do
+      sales
+      assert_select ".market-summary__lead", "3 sales in progress out of 5, no bid yet."
+      assert_equal open.first(2).map(&:token), row_tokens("#my-sales-in-progress-rows")
+      assert_select "#my-sales-ended-rows > *", false
+
+      get market_my_sales_path(locale: :en, page: 2), headers: ROW_PAGE_STREAM
+      assert_equal [ open.last.token ], row_tokens("turbo-stream[action=append][target=my-sales-in-progress-rows]")
+      assert_equal [ ended.first.token ], row_tokens("turbo-stream[action=append][target=my-sales-ended-rows]")
+      assert_select "turbo-stream .market-rows__heading", false
+      assert_select "turbo-stream[action=replace][target=my-sales-pages] a[rel=next][href=?]", market_my_sales_path(locale: :en, page: 3)
+
+      get market_my_sales_path(locale: :en, page: 3), headers: ROW_PAGE_STREAM
+      assert_equal [ ended.last.token ], row_tokens("turbo-stream[action=append][target=my-sales-ended-rows]")
+      assert_select "turbo-stream .market-rows__heading", false
+
+      get market_my_sales_path(locale: :en, page: 99), headers: ROW_PAGE_STREAM
+      assert_response :success
+      assert_select "turbo-stream[action=append]", false
+
+      sales(page: "nonsense")
+      assert_response :success
+      assert_equal open.first(2).map(&:token), row_tokens("#my-sales-in-progress-rows")
+    end
+  end
+
+  test "a landing on a row not loaded yet is still written, the in-progress heading there for the focus to fall back on" do
+    open = Array.new(3) { |index| listing!(seller: @seller, card_season: @common, hours: index + 1) }
+    sign_in(@seller)
+
+    with_row_page_size(2) do
+      sales(landing: open.last.token)
+    end
+
+    assert_select "[data-row-focus-landing-value=?]", open.last.token
+    assert_select "[data-row-token=?]", open.last.token, false
+    assert_select "#my-sales-in-progress-heading[data-row-focus-target=heading]"
   end
 end

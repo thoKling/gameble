@@ -15,6 +15,8 @@ module BellHelper
       *items.market.filter_map { bell_market_line(it) },
       *items.orders.map { bell_order_line(it) },
       (bell_wanted_line(items.wanted) if items.wanted),
+      *items.promotions.map { bell_promotion_line(it) },
+      *items.seat_losses.map { bell_seat_loss_line(it) },
       (bell_daily_line(items.daily) if items.daily),
       bell_goal_line(items.goal)
     ].compact
@@ -37,11 +39,19 @@ module BellHelper
     if duel.kind == :resume
       BellLine.new(key: "duel-resume:#{duel.token}", path:, href: path, sentence: t("shell.bell.duel_resume", name: duel_plain_name(duel.opponent)),
         action: t("shell.bell.resume"), lasting: true, dom_id: "bell-duel-resume")
+    elsif duel.noticed_at && duel.kind != :finished
+      bell_duel_notice_line(duel, path)
     else
       BellLine.new(key: "duel:#{duel.token}", path:, href: path, action: t("shell.bell.see"),
-        sentence: t("shell.bell.duel_finished", name: duel_plain_name(duel.opponent), outcome: t("shell.bell.duel_outcome.#{duel.outcome}"),
-          score: duel.score, other_score: duel.other_score))
+        sentence: t(duel.score ? "shell.bell.duel_finished" : "shell.bell.duel_ended", name: duel_plain_name(duel.opponent),
+          outcome: t("shell.bell.duel_outcome.#{duel.outcome}"), score: duel.score, other_score: duel.other_score))
     end
+  end
+
+  def bell_duel_notice_line(duel, path)
+    BellLine.new(key: "duel-notice:#{duel.token}:#{duel.kind.to_s.dasherize}:#{duel.noticed_at.utc.iso8601(6)}", path:, href: path,
+      sentence: t("shell.bell.duel_#{duel.kind}", name: duel_plain_name(duel.opponent)),
+      action: t(duel.kind == :lapsed ? "shell.bell.see" : "shell.bell.answer"))
   end
 
   def bell_invitation_line(invitation)
@@ -81,8 +91,24 @@ module BellHelper
   end
 
   def bell_wanted_line(wanted)
-    BellLine.new(key: "#{Game::BellRead::GROUPED_WANTED_KEY}:#{wanted.newest_at.utc.iso8601(6)}", path: nil, href: market_path(wanted: "1"),
+    BellLine.new(key: "#{Game::BellReadKeys::GROUPED_WANTED_KEY}:#{wanted.newest_at.utc.iso8601(6)}", path: nil, href: market_path(wanted: "1"),
       sentence: t("shell.bell.market.wanted_grouped", count: wanted.count, card: wanted.card), action: t("shell.bell.see"), read: wanted.seen)
+  end
+
+  def bell_promotion_line(promotion)
+    path = brother_path(token: promotion.player_token)
+    BellLine.new(key: "promotion:#{promotion.service}:#{promotion.grade}", path:, href: path,
+      sentence: bell_promotion_sentence(promotion), action: t("shell.bell.see"))
+  end
+
+  def bell_seat_loss_line(loss)
+    path = brother_path(token: loss.player_token)
+    BellLine.new(key: "seat:#{loss.season_number}", path:, href: path, sentence: t("shell.bell.seat_lost"), action: t("shell.bell.see"))
+  end
+
+  def bell_promotion_sentence(promotion)
+    post = t("titles.#{promotion.service}.#{promotion.grade}")
+    t("shell.bell.promotion", post:, post_after_de: post_after_de(post))
   end
 
   def bell_reaction_subject(subject)

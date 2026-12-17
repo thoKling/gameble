@@ -1,0 +1,4 @@
+<% @sections.each do |section| %>
+  <%= turbo_stream.append "my-orders-#{section.group}-rows", partial: "market/my_orders/rows", locals: { rows: section.rows } if section.rows.any? %>
+<% end %>
+<%= turbo_stream.replace "my-orders-pages", partial: "market/row_pages", locals: { pagy: @pagy, id: "my-orders-pages" } %>

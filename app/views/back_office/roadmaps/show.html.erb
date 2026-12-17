@@ -18,7 +18,6 @@
 
     <section class="stack roadmap-editor__preview" aria-labelledby="roadmap-preview-heading">
       <h2 id="roadmap-preview-heading"><%= t(".preview_heading") %></h2>
-      <p class="ban-form__hint"><%= t(".preview_hint") %></p>
       <fieldset class="roadmap-editor__locales">
         <legend><%= t(".preview_language") %></legend>
         <% I18n.available_locales.map(&:to_s).each do |locale| %>
@@ -36,11 +35,13 @@
     <section class="stack" aria-labelledby="roadmap-milestones-heading">
       <h2 id="roadmap-milestones-heading"><%= t(".milestones_heading") %></h2>
       <% if claude_writer_available? %>
+        <% assistant_page = RoadmapTranslationStream.new_page %>
+        <%= turbo_stream_from(*RoadmapTranslationStream.streamables(current_player, assistant_page)) %>
+        <%= hidden_field_tag :assistant_page, assistant_page, id: nil %>
         <p class="announcement-editor__actions">
-          <button type="submit" class="button button--secondary button--small" formnovalidate formaction="<%= translate_back_office_roadmap_path %>"
-            data-turbo-submits-with="<%= t(".translating") %>"><%= t(".translate") %></button>
+          <%= render ButtonComponent.new(variant: :secondary, size: :small, type: :submit, formnovalidate: true, formaction: translate_back_office_roadmap_path,
+                data: { turbo_submits_with: t(".translating") }) do %><%= t(".translate") %><% end %>
         </p>
-        <p class="ban-form__hint"><%= t(".translate_hint") %></p>
       <% else %>
         <p class="ban-form__hint" data-claude-writer-missing><%= t("back_office.release_notes.assistant.no_key") %></p>
       <% end %>
@@ -51,7 +52,7 @@
         <% end %>
       </ol>
       <p>
-        <button type="button" class="button button--secondary" data-action="roadmap-editor#addMilestone"><%= t(".add_milestone") %></button>
+        <%= render ButtonComponent.new(variant: :secondary, data: { action: "roadmap-editor#addMilestone" }) do %><%= t(".add_milestone") %><% end %>
       </p>
     </section>
 

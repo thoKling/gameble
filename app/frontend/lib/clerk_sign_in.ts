@@ -3,6 +3,7 @@ export type MessageKey =
   | "network"
   | "codeIncorrect"
   | "codeExpired"
+  | "passwordIncorrect"
   | "tooManyRequests"
   | "captcha"
   | "invalidEmail"
@@ -14,7 +15,7 @@ export type Messages = Record<MessageKey, string>
 
 type Strategy = "oauth_apple" | "oauth_discord" | "oauth_google"
 type Flow = "signIn" | "signUp"
-type Step = "email" | "code"
+type Step = "email" | "code" | "password"
 
 interface Attempt {
   status: string | null
@@ -22,7 +23,9 @@ interface Attempt {
 }
 
 interface SignInLike {
-  create(params: { identifier: string; strategy: "email_code" }): Promise<unknown>
+  create(
+    params: { identifier: string; strategy: "email_code" } | { identifier: string; password: string },
+  ): Promise<Attempt>
   attemptFirstFactor(params: { strategy: "email_code"; code: string }): Promise<Attempt>
   authenticateWithRedirect(params: {
     strategy: Strategy
@@ -49,7 +52,7 @@ export interface ClerkLike {
       signInFallbackRedirectUrl: string
       signUpFallbackRedirectUrl: string
     },
-    navigate: () => Promise<unknown>,
+    navigate: (to: string) => Promise<unknown>,
   ): Promise<unknown>
 }
 
@@ -61,6 +64,7 @@ export interface SignInConfig {
 export type Outcome =
   | { kind: "signedIn" }
   | { kind: "redirecting" }
+  | { kind: "continueAt"; url: string }
   | { kind: "codeSent"; message: MessageKey }
   | { kind: "emailStep" }
   | { kind: "failed"; message: MessageKey }
@@ -68,6 +72,7 @@ export type Outcome =
 const ERROR_KEYS: Record<string, MessageKey> = {
   form_code_incorrect: "codeIncorrect",
   form_code_expired: "codeExpired",
+  form_password_incorrect: "passwordIncorrect",
   verification_failed: "codeExpired",
   verification_expired: "codeExpired",
   too_many_requests: "tooManyRequests",
@@ -143,7 +148,9 @@ export class ClerkSignIn {
 
   async completeRedirect(): Promise<Outcome> {
     return this.attempt(async () => {
+      if (this.clerk.session) return { kind: "signedIn" }
       const { callbackUrl, completeUrl } = this.config
+      let nextStep: string | null = null
       await this.clerk.handleRedirectCallback(
         {
           signInUrl: callbackUrl,
@@ -151,9 +158,13 @@ export class ClerkSignIn {
           signInFallbackRedirectUrl: completeUrl,
           signUpFallbackRedirectUrl: completeUrl,
         },
-        async () => undefined,
+        async (to) => {
+          nextStep = to
+        },
       )
       if (this.clerk.session) return { kind: "signedIn" }
+      const hostedStep = nextStep && this.hostedStepUrl(nextStep)
+      if (hostedStep) return { kind: "continueAt", url: hostedStep }
       console.error("Clerk returned without a session")
       return { kind: "failed", message: "generic" }
     })
@@ -187,11 +198,25 @@ export class ClerkSignIn {
         this.flow === "signIn"
           ? await signIn.attemptFirstFactor({ strategy: "email_code", code: trimmed })
           : await signUp.attemptEmailAddressVerification({ code: trimmed })
-      if (result.status !== "complete" || !result.createdSessionId) {
-        return { kind: "failed", message: "generic" }
+      return this.activate(result)
+    })
+  }
+
+  usePassword(): void {
+    this.step = "password"
+  }
+
+  async signInWithPassword(email: string, password: string): Promise<Outcome> {
+    const identifier = email.trim()
+    if (identifier === "") return { kind: "failed", message: "invalidEmail" }
+    if (password === "") return { kind: "failed", message: "passwordIncorrect" }
+    return this.attempt(async () => {
+      try {
+        return await this.activate(await this.requireClient().signIn.create({ identifier, password }))
+      } catch (error) {
+        if (isUnknownIdentifier(error)) return { kind: "failed", message: "passwordIncorrect" }
+        throw error
       }
-      await this.clerk.setActive({ session: result.createdSessionId })
-      return { kind: "signedIn" }
     })
   }
 
@@ -199,6 +224,26 @@ export class ClerkSignIn {
     this.step = "email"
     this.flow = "signIn"
     return { kind: "emailStep" }
+  }
+
+  // A step our screen has no form for (a bot check, a missing field) is finished on Clerk's hosted pages, which come back here.
+  private hostedStepUrl(step: string): string | null {
+    let url: URL
+    try {
+      url = new URL(step)
+    } catch {
+      return null
+    }
+    const callback = new URL(this.config.callbackUrl)
+    if (url.protocol !== "https:" || (url.origin === callback.origin && url.pathname === callback.pathname)) return null
+    url.searchParams.set("redirect_url", this.config.callbackUrl)
+    return url.toString()
+  }
+
+  private async activate(result: Attempt): Promise<Outcome> {
+    if (result.status !== "complete" || !result.createdSessionId) return { kind: "failed", message: "generic" }
+    await this.clerk.setActive({ session: result.createdSessionId })
+    return { kind: "signedIn" }
   }
 
   private requireClient(): NonNullable<ClerkLike["client"]> {

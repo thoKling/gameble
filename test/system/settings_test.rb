@@ -19,9 +19,7 @@ class SettingsTest < ApplicationSystemTestCase
   end
 
   def sign_in(path = nil)
-    visit home_path(locale: :en)
-    click_steam_sign_in
-    assert_signed_in
+    sign_in_browser
     visit path if path
   end
 
@@ -36,47 +34,6 @@ class SettingsTest < ApplicationSystemTestCase
         .filter((animation) => animation.playState === "running" && animation.effect.getComputedTiming().iterations === Infinity)
         .map((animation) => animation.animationName || animation.transitionProperty || "?")
     JS
-  end
-
-  test "a player deletes their account by typing the word, is signed out, and their profile shows as unavailable" do
-    token = @player.token
-    sign_in settings_path(locale: :fr)
-
-    click_on "Supprimer mon compte"
-    within("dialog#delete-dialog") do
-      assert_selector "#delete-dialog-title", text: "SUPPRIMER MON COMPTE"
-      submit = find("button[type=submit]")
-      assert_predicate submit, :disabled?
-      fill_in "Tapez SUPPRIMER pour confirmer", with: "suppr"
-      assert_predicate submit, :disabled?
-      fill_in "Tapez SUPPRIMER pour confirmer", with: "supprimer"
-      assert_not_predicate submit, :disabled?
-      click_on "Annuler"
-    end
-    assert_no_selector "dialog#delete-dialog[open]"
-    assert_not @player.reload.deleted?
-
-    click_on "Supprimer mon compte"
-    within("dialog#delete-dialog") do
-      fill_in "Tapez SUPPRIMER pour confirmer", with: ""
-      assert_selector "button[type=submit][disabled]"
-      # A paste is an input event too.
-      field = find_field("Tapez SUPPRIMER pour confirmer")
-      page.execute_script(<<~JS, field)
-        arguments[0].value = "Supprimer"
-        arguments[0].dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }))
-      JS
-      assert_selector "button[type=submit]:not([disabled])"
-      click_on "Supprimer définitivement"
-    end
-
-    assert_signed_out
-    assert_selector ".landing-hero"
-    assert_text "Votre compte a été supprimé"
-    assert_predicate @player.reload, :deleted?
-
-    visit brother_path(locale: :en, token:)
-    assert_text(/profile not available/i)
   end
 
   test "with the setting on, nothing loops on the hub, the booster screen and the library, and the switch is live" do

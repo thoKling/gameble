@@ -6,7 +6,6 @@ require_relative "../support/custom_sets"
 class AccountsControllerTest < ActionDispatch::IntegrationTest
   include GamePacks
   include SteamSignIn
-  include CustomSets
 
   setup do
     @player = accounts_players(:player)
@@ -23,31 +22,45 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
   end
 
   ERASED_OR_CANCELLED = {
-    "accounts_players" => { fr: [ "votre identifiant Steam", "votre nom", "votre profil et son lien", "l'heure de votre dernière visite", "votre dernier export de données" ],
-                            en: [ "your Steam id", "your name", "your profile and its link", "the time of your last visit", "your last data export" ] },
+    "accounts_players" => { fr: [ "votre identifiant Steam", "votre nom", "votre profil et son lien", "l'heure de votre dernière visite", "votre dernier export de données", "votre thème de menu actif" ],
+                            en: [ "your Steam id", "your name", "your profile and its link", "the time of your last visit", "your last data export", "your active menu theme" ] },
     "accounts_data_exports" => { fr: [ "votre dernier export de données" ], en: [ "your last data export" ] },
     "accounts_announcement_dismissals" => { fr: [ "les annonces que vous avez fermées" ], en: [ "the announcements you closed" ] },
     "accounts_release_note_reads" => { fr: [ "les notes de version que vous avez vues" ], en: [ "the release notes you saw" ] },
     "accounts_identities" => { fr: [ "vos modes de connexion" ], en: [ "your sign-in methods" ] },
     "accounts_feedbacks" => { fr: [ "vos feedbacks" ], en: [ "your feedback" ] },
+    "accounts_presences" => { fr: [ "les pages que vous avez ouvertes" ], en: [ "the pages you have open" ] },
     "accounts_push_devices" => { fr: [ "les téléphones où vont vos notifications" ], en: [ "the phones your notifications go to" ] },
     "game_player_states" => { fr: [ "votre dernière activité" ], en: [ "your latest activity" ] },
     "game_holdings" => { fr: [ "votre collection" ], en: [ "your collection" ] },
     "game_showcase_entries" => { fr: [ "votre vitrine" ], en: [ "your showcase" ] },
+    "game_service_grades" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
+    "game_service_standings" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
+    "game_service_snapshots" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
+    "game_promotion_notices" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
+    "game_service_seats" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
+    "game_seat_notices" => { fr: [ "votre profil et son lien" ], en: [ "your profile and its link" ] },
     "game_set_tiers" => { fr: [ "vos paliers de sets" ], en: [ "your set tiers" ] },
     "game_custom_sets" => { fr: [ "vos sets perso" ], en: [ "your custom sets" ] },
     "game_decks" => { fr: [ "vos decks" ], en: [ "your decks" ] },
+    "game_arena_decks" => { fr: [ "vos decks de saison" ], en: [ "your season decks" ] },
+    "game_arena_ratings" => { fr: [ "vos classements Elo de saison" ], en: [ "your season Elo ratings" ] },
     "game_capacity_slots" => { fr: [ "vos emplacements achetés" ], en: [ "your bought slots" ] },
     "game_goals" => { fr: [ "vos objectifs" ], en: [ "your goals" ] },
     "game_market_wanted" => { fr: [ "vos objectifs" ], en: [ "your goals" ] },
     "game_market_pending_wanted_refreshes" => { fr: [ "vos objectifs" ], en: [ "your goals" ] },
     "game_achievement_unlocks" => { fr: [ "vos succès" ], en: [ "your achievements" ] },
+    "game_weekly_pioneers" => { fr: [ "vos succès" ], en: [ "your achievements" ] },
+    "game_avatar_choices" => { fr: [ "vos succès" ], en: [ "your achievements" ] },
     "game_packs" => { fr: [ "vos capsules, ouvertes ou non" ], en: [ "your capsules, opened or not" ] },
     "game_fortunes" => { fr: [ "vos scores de chance" ], en: [ "your luck scores" ] },
     "game_daily_bonus_claims" => { fr: [ "vos bonus du jour" ], en: [ "your daily bonuses" ] },
     "game_goal_rewards" => { fr: [ "vos récompenses de la mission hebdo" ], en: [ "your weekly mission rewards" ] },
     "game_friendships" => { fr: [ "vos amis" ], en: [ "your friends" ] },
     "game_invitations" => { fr: [ "vos invitations" ], en: [ "your invitations" ] },
+    "game_referrals" => { fr: [ "vos parrainages" ], en: [ "your referrals" ] },
+    "game_daily_pixel_plays" => { fr: [ "vos parties du Daily Pixel" ], en: [ "your Daily Pixel games" ] },
+    "game_duel_seum" => { fr: [ "vos jauges de seum" ], en: [ "your seum gauges" ] },
     "game_friend_codes" => { fr: [ "votre code ami" ], en: [ "your friend code" ] },
     "game_feed_entries" => { fr: [ "vos entrées du fil d'activité\u202F: tirages, découvertes, reposts, achats annoncés dans le fil et tous les échanges qui vous nomment" ],
                              en: [ "your activity feed entries: pulls, discoveries, reposts, purchases announced in the feed and every trade that names you" ] },
@@ -62,6 +75,7 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
   KEPT = {
     "game_trades" => { fr: [ "vos échanges passés" ], en: [ "your past trades" ] },
     "game_duel_seats" => { fr: [ "vos duels passés" ], en: [ "your past duels" ] },
+    "game_duel_notices" => { fr: [ "vos duels passés" ], en: [ "your past duels" ] },
     "game_first_discoveries" => { fr: [ "vos premières découvertes" ], en: [ "your first discoveries" ] },
     "game_weekly_contributions" => { fr: [ "vos contributions à la mission hebdo" ], en: [ "your contributions to the weekly mission" ] },
     "accounts_reports" => { fr: [ "les signalements" ], en: [ "reports" ] },
@@ -128,7 +142,7 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
       assert_response :see_other
       assert_nil session[:player_id]
       assert_predicate @player.reload, :deleted?
-      assert_equal 0, Game::Pack.where(player_id: @player.id).count
+      assert_equal 0, pack_count(@player)
       follow_redirect!
       assert_select ".landing-hero"
       assert_select ".toast", /Votre compte a été supprimé/
@@ -160,7 +174,7 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to settings_path(locale: :fr)
       assert_equal "Tapez SUPPRIMER pour confirmer la suppression. Rien n'a été effacé.", flash[:alert]
       assert_not @player.reload.deleted?
-      assert_equal 1, Game::Pack.where(player_id: @player.id).count
+      assert_equal 1, pack_count(@player)
       assert session[:player_id]
     end
   end
@@ -177,7 +191,7 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     sign_in(@player)
     other_browser = open_session
     other_browser.post "/auth/steam", params: { origin: "/en" }
-    other_browser.follow_redirect!
+    other_browser.post other_browser.response.location
     assert other_browser.session[:player_id]
 
     delete account_path(locale: :en), params: { confirmation: "DELETE" }

@@ -12,6 +12,7 @@ class MarketsController < ApplicationController
 
     @suspended = state.suspended?
     @buyable = buyable?(state)
+    @caps = Game::Market::ArchiveCaps.call(player: current_player, settings: @settings)
 
     @sort = params[:sort].presence_in(helpers.sort_options) || Game::Market::OpenListings::DEFAULT_SORT
     @page = asked_page
@@ -19,13 +20,12 @@ class MarketsController < ApplicationController
     @filters = Game::Market::ListingFilters.from(params, genres: @options.genres, seasons: @options.seasons, viewer: current_player,
       wanted_card_ids: wanted_card_ids)
     load_set_choices
-    @listings = Game::Market::MarketGrid.call(settings: @settings, sort: @sort, page: @page, locale: I18n.locale, filters: @filters)
+    @listings = Game::Market::OpenListings.call(sort: @sort, page: @page, locale: I18n.locale, filters: @filters)
     @marks = ListingMarks.for(current_player, @listings.rows, goal_marks, wanted_card_ids)
-    @stands = Game::Market::BidStands.call(current_player, tokens: @listings.rows.grep(Game::Market::OpenListings::Row).map(&:token))
+    @stands = Game::Market::BidStands.call(current_player, tokens: @listings.rows.map(&:token))
     respond_to do |format|
       format.html do
         load_desk
-        load_shop_panel
         load_found
         load_wanted_count
         render :screen
@@ -35,23 +35,17 @@ class MarketsController < ApplicationController
   end
 
   private
-    def load_shop_panel
-      @shop_count = Game::Market::ArchiveOffers.count(settings: @settings, locale: I18n.locale).cards
-      @shop_offers = Game::Market::ArchiveOffers.featured(settings: @settings, wanted_card_ids:, locale: I18n.locale)
-      @shop_marks = ListingMarks.for(current_player, @shop_offers, goal_marks, wanted_card_ids)
-    end
-
     def load_found
       return unless @filters.any?
 
       @found = Game::Market::OpenListings.count(locale: I18n.locale, filters: @filters)
-      @found_offers = Game::Market::MarketGrid.offers_count(settings: @settings, locale: I18n.locale, filters: @filters)
       load_searched if @found.zero? && @filters.without_query.to_params.empty?
     end
 
     def load_searched
       card_season_id = @filters.searched_card(I18n.locale)
       @searched = Catalog::CardViews.call([ card_season_id ], locale: I18n.locale)[card_season_id] if card_season_id
+      @orderable = @searched.present? && Game::Market::SoldRarities.of_cards([ @searched.card_id ]).any?
     end
 
     def load_wanted_count

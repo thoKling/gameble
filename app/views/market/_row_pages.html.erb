@@ -1,0 +1,2 @@
+<%# locals: (pagy:, id:) %>
+<%= render "layouts/list_more", id:, href: (pagy.page_url(:next) if pagy.next), label: t("market.rows.pages_label") %>

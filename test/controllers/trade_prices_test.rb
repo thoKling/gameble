@@ -2,11 +2,17 @@ require "test_helper"
 require_relative "../support/holdings"
 require_relative "../support/market"
 require_relative "../support/steam_sign_in"
+require_relative "../support/trade_picker_index"
+require_relative "../../app/domains/game/test/support/game_trades"
+require_relative "../../app/domains/market/test/support/market_prices"
 
 class TradePricesTest < ActionDispatch::IntegrationTest
   include Holdings
   include MarketSettings
   include SteamSignIn
+  include TradePickerIndex
+  include GameTrades
+  include MarketPrices
 
   def sign_in_origin = "/en"
 
@@ -15,8 +21,7 @@ class TradePricesTest < ActionDispatch::IntegrationTest
     @lea = accounts_players(:moderator)
     @hugo.update!(persona_name: "Hugo")
     @lea.update!(persona_name: "Lea")
-    low, high = [ @hugo.id, @lea.id ].minmax
-    Game::Friendship.create!(low_player_id: low, high_player_id: high)
+    make_friends(@hugo, @lea)
 
     @portal = catalog_card_seasons(:portal_one).id
     @depths = catalog_card_seasons(:rare_card_one).id
@@ -31,7 +36,7 @@ class TradePricesTest < ActionDispatch::IntegrationTest
   end
 
   def price!(card_season_id, average, sales_used)
-    Game::Market::EditionPrice.create!(card_season_id:, average:, sales_used:)
+    average_price_of!(card_season_id, average:, sales_used:)
   end
 
   def from_lea
@@ -42,7 +47,7 @@ class TradePricesTest < ActionDispatch::IntegrationTest
 
   def link_labels(side) = css_select(".trade-side--#{side}:not(.trade-side--editing) a.card-link").map { it["aria-label"] }
 
-  def pick(side, key) = ".trade-pick[data-side='#{side}'][data-key='#{key}']"
+  def pick_price(side, key) = picker_card(side, key)[:price]
 
   test "each card of a received trade shows its edition's average price or no sale, a stack one copy's price, and no total" do
     open_market!(first_opened_at: 1.day.ago)
@@ -89,14 +94,14 @@ class TradePricesTest < ActionDispatch::IntegrationTest
     assert_equal [ "9,400" ], side_prices(:friend)
     assert_equal [ "8,100" ], side_prices(:own)
 
-    assert Game::DeclineTrade.new.call(player: @lea, trade_id: sent.id, revision: Game::Trade.find(sent.id).revision).success?
+    assert Game::DeclineTrade.new.call(player: @lea, trade_id: sent.id, revision: trade_revision(sent.id)).success?
     get trade_path(token: sent.token, locale: :en)
     assert_select ".trade-chip--muted"
     assert_equal [ "9,400" ], side_prices(:friend)
     assert_equal [ "8,100" ], side_prices(:own)
 
     concluded = from_lea
-    assert Game::AcceptTrade.new.call(player: @hugo, trade_id: concluded.id, revision: Game::Trade.find(concluded.id).revision).success?
+    assert Game::AcceptTrade.new.call(player: @hugo, trade_id: concluded.id, revision: trade_revision(concluded.id)).success?
     price!(@crown, 31_900, 4)
     get trade_path(token: concluded.token, locale: :en)
     assert_select ".trade-chip--lime"
@@ -119,15 +124,18 @@ class TradePricesTest < ActionDispatch::IntegrationTest
     assert_select ".trade-side--editing .trade-card__price[aria-hidden]", 0
     assert_select "template[data-trade-board-side-target='lineTemplate'] .trade-card__price[hidden]:empty", 2
 
-    assert_select "#{pick(:friend, 'blue-depths--s1')} .trade-pick__foot .trade-pick__price[aria-hidden='true'] + .trade-pick__available", "1 available"
-    assert_select "#{pick(:friend, 'blue-depths--s1')} .trade-pick__price", "46,200"
-    assert_select "#{pick(:friend, 'green-hills--s1')} .trade-pick__price", "9,400"
-    assert_select "#{pick(:friend, 'golden-crown--s1')} .trade-pick__price", "No sale"
-    assert_select "#{pick(:own, 'portal--s1')} .trade-pick__price", "8,100"
-    assert_select ".trade-pick .average-price__few", 0
-    assert_select "#{pick(:friend, 'blue-depths--s1')} .trade-pick__toggle[aria-label$=?]", ", average price 46,200 PiCoins"
-    assert_select "#{pick(:friend, 'green-hills--s1')} .trade-pick__toggle[aria-label$=?]", ", average price 9,400 PiCoins"
-    assert_select "#{pick(:friend, 'golden-crown--s1')} .trade-pick__toggle[aria-label$=?]", ", no sale"
+    assert_select "template[data-trade-board-picker-target='pickTemplate'] .trade-pick__foot .trade-pick__price[aria-hidden='true'] + .trade-pick__available"
+    assert_equal "1 available", picker_card(:friend, "blue-depths--s1")[:available]
+    assert_equal [ "46,200", "46,200 PiCoins" ], pick_price(:friend, "blue-depths--s1")
+    assert_equal [ "9,400", "9,400 PiCoins" ], pick_price(:friend, "green-hills--s1")
+    assert_equal [], pick_price(:friend, "golden-crown--s1")
+    assert_equal [ "8,100", "8,100 PiCoins" ], pick_price(:own, "portal--s1")
+    assert_select "template[data-trade-board-target='price'][data-sale='priced'] .average-price .picoin-amount[role=img][aria-label] .picoin-amount__figure"
+    assert_select "template[data-trade-board-target='price'][data-sale='none'] .average-price", "No sale"
+    assert_select "template[data-trade-board-target='price'] .average-price__few", 0
+    assert picker_card(:friend, "blue-depths--s1")[:label].end_with?(", average price 46,200 PiCoins")
+    assert picker_card(:friend, "green-hills--s1")[:label].end_with?(", average price 9,400 PiCoins")
+    assert picker_card(:friend, "golden-crown--s1")[:label].end_with?(", no sale")
   end
 
   test "the draft board's picker cells carry their prices" do
@@ -137,8 +145,8 @@ class TradePricesTest < ActionDispatch::IntegrationTest
     get new_trade_path(friend: @lea.token, locale: :en)
 
     assert_response :success
-    assert_select "#{pick(:friend, 'blue-depths--s1')} .trade-pick__price", "46,200"
-    assert_select "#{pick(:own, 'portal--s1')} .trade-pick__price", "8,100"
+    assert_equal "46,200", pick_price(:friend, "blue-depths--s1").first
+    assert_equal "8,100", pick_price(:own, "portal--s1").first
     assert_select "template[data-trade-board-side-target='lineTemplate'] .trade-card__price[hidden]", 2
   end
 
@@ -179,11 +187,11 @@ class TradePricesTest < ActionDispatch::IntegrationTest
     get counter_trade_path(token: trade.token, locale: :en)
     assert_select ".average-price", 0
     assert_select ".trade-card__price", 0
-    assert_select ".trade-pick__price", 0
+    assert_select "template[data-trade-board-target='price']", 0
     assert_select "template[data-trade-board-side-target='lineTemplate'] .trade-card__price", 0
-    assert_select ".trade-pick__toggle[aria-label*='price']", 0
+    assert picker_index(:friend).all? { it[:price].nil? && !it[:label].include?("price") }
 
     get new_trade_path(friend: @lea.token, locale: :en)
-    assert_select ".trade-pick__price", 0
+    assert picker_index(:own).all? { it[:price].nil? }
   end
 end

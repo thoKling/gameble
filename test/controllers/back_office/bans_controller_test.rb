@@ -2,12 +2,14 @@ require "test_helper"
 require_relative "../../support/counting_rate_limit"
 require_relative "../../support/hidden_back_office"
 require_relative "../../support/steam_sign_in"
+require_relative "../../../app/domains/accounts/test/support/moderation_records"
 
 module BackOffice
   class BansControllerTest < ActionDispatch::IntegrationTest
     include CountingRateLimit
     include HiddenBackOffice
     include SteamSignIn
+    include ModerationRecords
 
     def sign_in_origin = "/fr"
 
@@ -17,8 +19,8 @@ module BackOffice
       @moderator = accounts_players(:moderator)
       @administrator = accounts_players(:administrator)
       @banned = accounts_players(:banned)
-      reporter = Accounts::Player.create!(steam_id: "76561197960360001")
-      @report = Accounts::Report.create!(reporter:, reported: @target, reason: "cheating")
+      reporter = create_player(steam_id: "76561197960360001")
+      @report = report(@target, reporter:, reason: "cheating")
     end
 
     def row(player) = "tr[data-player-token='#{player.token}']"
@@ -63,7 +65,7 @@ module BackOffice
       assert_equal I18n.t("errors.accounts.reason_too_long", locale: :fr), flash[:alert]
       assert_not @target.reload.banned?
       assert_nil @report.reload.handled_at
-      assert_equal 0, Accounts::ModerationAction.count
+      assert_equal 0, moderation_action_count
     end
 
     test "the ban keeps its cleaned reason in the history, never in the notice" do
@@ -73,10 +75,10 @@ module BackOffice
 
       assert_equal "Gabe est banni.", flash[:notice]
       assert_equal [ [ "ban", @target, @moderator, "Insults in the name" ] ],
-        Accounts::ModerationAction.all.map { [ it.kind, it.player, it.staff, it.reason ] }
+        history
     end
 
-    test "the ban form asks for a reason the player will read, on the queue and on the players list; the lists link to the history" do
+    test "the ban form asks for a reason, on the queue and on the players list; the lists link to the history" do
       sign_in(@moderator)
 
       [ back_office_reports_path(locale: :fr), back_office_players_path(locale: :fr) ].each do |path|
@@ -84,9 +86,7 @@ module BackOffice
 
         assert_select "#{row(@target)} form.ban-form[action='/fr/back-office/bans'][method=post][data-turbo-confirm]" do
           assert_select "label.visually-hidden[for='ban-reason-#{@target.token}']", "Raison du bannissement de Gabe"
-          assert_select "input#ban-reason-#{@target.token}[type=text][name=reason][required][maxlength='500'][autocomplete=off][placeholder='Raison du ban']"
-          assert_select "input#ban-reason-#{@target.token}[aria-describedby=?]", "ban-reason-hint-#{@target.token}"
-          assert_select "p.ban-form__hint#ban-reason-hint-#{@target.token}", "Le joueur lira cette raison s'il tente de se connecter."
+          assert_select "input#ban-reason-#{@target.token}[type=text][name=reason][required][maxlength='500'][autocomplete=off][placeholder='Raison']"
           assert_select "button.button--danger[type=submit]", "BANNIR"
         end
         assert_select "a[href='/fr/back-office/history']", "L'historique"
@@ -134,7 +134,7 @@ module BackOffice
     end
 
     test "a banned moderator's row shows the refusal to a moderator and LIFT THE BAN to an administrator" do
-      banned_moderator = Accounts::Player.create!(steam_id: "76561197960360099", role: :moderator, banned_at: 1.hour.ago)
+      banned_moderator = create_player(steam_id: "76561197960360099", role: :moderator, banned_at: 1.hour.ago)
       sign_in(@moderator)
 
       get back_office_bans_path(locale: :fr)
@@ -156,7 +156,7 @@ module BackOffice
 
     test "the second page of the banned players holds the 51st, the oldest ban" do
       50.times do |index|
-        Accounts::Player.create!(steam_id: "765611979603620#{index.to_s.rjust(2, "0")}", banned_at: (index + 1).minutes.ago)
+        create_player(steam_id: "765611979603620#{index.to_s.rjust(2, "0")}", banned_at: (index + 1).minutes.ago)
       end
       sign_in(@moderator)
 

@@ -3,10 +3,6 @@
 <div class="stack">
   <h1><%= t(".heading") %></h1>
 
-  <%= render PanelComponent.new(tag: :p) do %>
-    <%= t(".intro") %>
-  <% end %>
-
   <% if @seasons.empty? %>
     <%= render PanelComponent.new(tag: :p) do %>
       <%= t(".empty") %>
@@ -24,7 +20,7 @@
           <% Catalog::Rarity::TIERS.each_value do |name| %>
             <th scope="col"><%= t("catalog.rarity.#{name}") %></th>
           <% end %>
-          <% Catalog::Set.kinds.each_key do |kind| %>
+          <% Catalog::SetKind::ALL.each do |kind| %>
             <th scope="col"><%= t(".sets.#{kind}") %></th>
           <% end %>
         </tr>
@@ -44,7 +40,7 @@
                 <td>—</td>
               <% end %>
             <% end %>
-            <% Catalog::Set.kinds.each_key do |kind| %>
+            <% Catalog::SetKind::ALL.each do |kind| %>
               <% if season.set_counts %>
                 <td data-season-sets-<%= kind.dasherize %>="<%= season.set_counts.fetch(kind) %>"><%= number_with_delimiter(season.set_counts.fetch(kind)) %></td>
               <% else %>
@@ -60,7 +56,7 @@
   <% draft = @seasons.find(&:draft?) %>
   <% if draft %>
     <% if @preview %>
-      <%= render "preview", panel: @preview, heading: t("back_office.seasons.preview.heading", number: draft.number), intro: t("back_office.seasons.preview.intro") %>
+      <%= render "preview", panel: @preview, heading: t("back_office.seasons.preview.heading", number: draft.number) %>
     <% end %>
 
     <% if @unfinished_import %>

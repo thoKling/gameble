@@ -53,6 +53,13 @@
   color: var(--color-on-lime);
 }
 
+/* The way out of a choice, beside or under the action it declines. */
+.button--quiet {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--color-dim);
+  color: var(--color-text);
+}
+
 .button--danger {
   background: var(--color-danger-bg);
   color: var(--color-danger-text);
@@ -63,20 +70,44 @@
   color: var(--color-on-alert);
 }
 
-/* A link: muted JetBrains Mono, accent on hover. */
+/* The feedback of a feature under test, in the beta banner's gold. */
+.button--beta {
+  background: var(--color-gold);
+  color: var(--color-on-gold);
+}
+
+.button--beta:hover {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* A link, written for the eye: accent text underlined, and a chevron when it goes somewhere. */
 .button--link {
+  gap: var(--space-1);
   min-height: var(--space-touch-min);
   padding: 0;
   background: none;
   box-shadow: none;
-  color: var(--color-muted);
+  color: var(--color-accent);
   font: var(--font-button-sm);
   letter-spacing: var(--tracking-button-sm);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+a.button--link::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentcolor;
+  mask: url("../images/lucide/chevron-right.svg") center / contain no-repeat;
 }
 
 .button--link:hover {
   background: none;
-  color: var(--color-accent);
+  color: var(--color-text-bright);
   transform: none;
 }
 
@@ -104,6 +135,23 @@
   box-shadow: none;
 }
 
+.button--ready,
+.button--ready:hover,
+.button--ready:active,
+.button--ready[aria-disabled="true"] {
+  background: var(--color-panel-sunken);
+  box-shadow: inset 0 0 0 2px var(--color-lime);
+  color: var(--color-lime);
+  cursor: default;
+  transform: none;
+}
+
+.button--ready:focus-visible {
+  box-shadow:
+    var(--focus-ring-gap),
+    inset 0 0 0 2px var(--color-lime);
+}
+
 /* A one-button form (sign-out, the chest) sits inline like a link button. */
 .button-form {
   display: inline-block;
@@ -119,6 +167,10 @@
   background: var(--color-panel);
   box-shadow: var(--panel-border);
   color: var(--color-text);
+}
+
+.panel--compact {
+  padding: var(--space-4) var(--space-5);
 }
 
 .panel--quiet {
@@ -235,10 +287,6 @@
 
 .modal__title {
   margin: 0;
-  color: var(--color-accent);
-  font: var(--font-kicker);
-  letter-spacing: var(--tracking-kicker);
-  text-transform: uppercase;
 }
 
 .modal__close {
@@ -267,4 +315,24 @@
 .modal__body {
   display: flex;
   justify-content: center;
+}
+
+/* The one confirmation the app asks before an action: the question, then Confirm beside Cancel. */
+.confirm-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+}
+
+.confirm-dialog__text {
+  margin: 0;
+  color: var(--color-text);
+  font: var(--font-body);
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
 }

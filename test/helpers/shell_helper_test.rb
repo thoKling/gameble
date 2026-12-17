@@ -1,5 +1,7 @@
 require "test_helper"
 require_relative "../support/game_packs"
+require_relative "../../app/domains/game/test/support/holdings"
+require_relative "../../app/domains/game/test/support/friendships"
 
 # The shell's helpers: pixel icons inlined, the back-office
 # switch, and the top bar's figures read once per request.
@@ -7,6 +9,8 @@ class ShellHelperTest < ActionView::TestCase
   include GamePacks
   include ExchangesHelper
   include ApplicationHelper
+  include Holdings
+  include Friendships
 
   attr_accessor :current_player
 
@@ -160,25 +164,25 @@ class ShellHelperTest < ActionView::TestCase
     assert_nil count_badge(0, "", class: "exchanges-tabs__badge")
   end
 
-  test "a visitor has no bank and zero copies per tier, without a query" do
+  test "a visitor has no bank and zero games per tier, without a query" do
     assert_queries_count(0) do
       assert_nil shell_bank
-      assert_equal({ 1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0 }, shell_tier_counts)
+      assert_equal({ 1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0 }, shell_games_by_rarity)
     end
   end
 
-  test "a player's reserve and tier counts are read once per request, the reserve alone" do
+  test "a player's reserve and games per tier are read once per request, the reserve alone" do
     self.current_player = accounts_players(:player)
     create_pack(current_player)
-    Game::Holding.create!(player_id: current_player.id, card_season_id: catalog_card_seasons(:legendary_card_one).id, quantity: 2)
+    hold(current_player, catalog_card_seasons(:legendary_card_one).id, 2)
 
     assert_queries_count(2) do
       assert_equal({ available: 1, special: 0, openable: 1, reserve_full: false, next_available_at: nil, next_special_kind: nil }, shell_bank)
     end
-    assert_equal 2, shell_tier_counts[5]
+    assert_equal 1, shell_games_by_rarity[5]
     assert_queries_count(0) do
       shell_bank
-      shell_tier_counts
+      shell_games_by_rarity
     end
   end
 
@@ -187,7 +191,7 @@ class ShellHelperTest < ActionView::TestCase
 
     remove_instance_variable(:@shell_invitations_waiting)
     self.current_player = accounts_players(:player)
-    Game::Invitation.create!(sender_id: accounts_players(:moderator).id, recipient_id: current_player.id)
+    invite!(accounts_players(:moderator), current_player)
 
     assert_queries_count(1) { assert_equal 1, shell_invitations_waiting }
     assert_queries_count(0) { assert_equal 1, shell_invitations_waiting }
@@ -225,5 +229,13 @@ class ShellHelperTest < ActionView::TestCase
     assert_equal "1:30:00", format_remaining(5400)
     assert_equal "24:00:00", format_remaining(86_400)
     assert_equal "00:00", format_remaining(-4)
+  end
+
+  test "chevron_icon draws the Lucide chevron-right, hidden from assistive tech, with its extra class" do
+    svg = Nokogiri::HTML5.fragment(chevron_icon(class: "hub-linked__arrow")).at("svg")
+
+    assert_equal "chevron-icon hub-linked__arrow", svg["class"]
+    assert_equal "true", svg["aria-hidden"]
+    assert_equal "m9 18 6-6-6-6", svg.at("path")["d"]
   end
 end

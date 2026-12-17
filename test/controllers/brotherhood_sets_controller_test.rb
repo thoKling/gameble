@@ -3,6 +3,9 @@ require_relative "../support/catalog_seeds"
 require_relative "../support/game_sets"
 require_relative "../support/library_requests"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/catalog/test/support/catalog_sets"
+require_relative "../../app/domains/game/test/support/discoveries"
+require_relative "../../app/domains/catalog/test/support/card_seasons"
 
 # One set judged by the whole Brotherhood's first discoveries, open to
 # visitors: no tiers, no goal, each found card with its pioneer.
@@ -11,12 +14,15 @@ class BrotherhoodSetsControllerTest < ActionDispatch::IntegrationTest
   include GameSets
   include LibraryRequests
   include SteamSignIn
+  include CatalogSets
+  include Discoveries
+  include CardSeasons
 
   def discover(player, card_season_id, at: Time.current)
-    Game::FirstDiscovery.create!(card_season_id:, player_id: player.id, discovered_at: at)
+    discover!(player, card_season_id, at)
   end
 
-  def slug(card_season_id) = Catalog::CardSeason.find(card_season_id).card.slug
+  def slug(card_season_id) = Catalog::CardSeasonFacts.call.find(card_season_id).card.slug
 
   def view(card_season_id) =Catalog::CardViews.call([ card_season_id ], locale: :en).fetch(card_season_id)
 
@@ -30,13 +36,13 @@ class BrotherhoodSetsControllerTest < ActionDispatch::IntegrationTest
   def value_text = css_select("progress.set-album__bar").sole["aria-valuetext"]
 
   def earlier_edition(card_season_id)
-    member = Catalog::CardSeason.find(card_season_id)
-    Catalog::CardSeason.insert_all!([ { card_id: member.card_id, season_id: catalog_seasons(:one).id, prestige_score: 0.5, rating: 80.0,
-      rarity: member.rarity_before_type_cast, number: 900 } ], returning: :id).rows.flatten.sole
+    member = Catalog::CardSeasonFacts.call.find(card_season_id)
+    insert_card_season!(card_id: member.card_id, season_id: catalog_seasons(:one).id, prestige_score: 0.5, rating: 80.0,
+      rarity: member.rarity_before_type_cast, number: 900)
   end
 
   setup do
-    Game::FirstDiscovery.delete_all
+    forget_discoveries!
     @lea = accounts_players(:player)
     @lea.update_columns(persona_name: "Léa", visibility: "public")
   end
@@ -50,8 +56,8 @@ class BrotherhoodSetsControllerTest < ActionDispatch::IntegrationTest
     get brotherhood_set_path(locale: :en, kind: "theme", key: "horror")
 
     assert_response :success
-    assert_select "title", "Horror · The Great Inventory · Gameble"
-    assert_select "p.top-bar__title", "The Great Inventory"
+    assert_select "title", "Horror · The Brotherhood · Gameble"
+    assert_select "p.top-bar__title", "The Brotherhood"
     assert_select "h1#set-album-heading[tabindex='-1'][autofocus]", "Horror"
     assert_equal "2/16", count
     assert_equal "2 cards discovered out of 16", value_text
@@ -120,7 +126,7 @@ class BrotherhoodSetsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "0/16", count
     assert_select ".brotherhood-set__grid .card--not-owned", 16
     assert_select "form.filters input[type=hidden][name=seasons][value=current]"
-    assert_select "a.filters__clear[href='/en/inventory/theme/horror?seasons=current']"
+    assert_select "a.filters__clear[href='/en/inventory/theme/horror?seasons=current'][data-clears-filters=all]"
     assert_includes css_select(".brotherhood-set__grid > li > a.card-link").first["href"], "seasons=current"
   end
 
@@ -131,7 +137,7 @@ class BrotherhoodSetsControllerTest < ActionDispatch::IntegrationTest
     get card_season_path(locale: :en, slug: slug(members[1]), number: season.number, set_kind: "theme", set_key: "horror", from: "inventory")
 
     assert_response :success
-    assert_select ".top-bar__phone-back[href='/en/inventory/theme/horror']", /Great Inventory/
+    assert_select ".top-bar__phone-back[href='/en/inventory/theme/horror']", /The Brotherhood/
     assert_select "a[href*='from=inventory'][href*='set_key=horror']"
 
     get card_season_path(locale: :en, slug: slug(members[1]), number: season.number, set_kind: "theme", set_key: "horror", from: "inventory",

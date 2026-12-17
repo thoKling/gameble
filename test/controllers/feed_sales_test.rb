@@ -1,12 +1,20 @@
 require "test_helper"
+require_relative "../support/active_titles"
 require_relative "../support/market"
+require_relative "../support/market_auctions"
 require_relative "../support/market_feed"
+require_relative "../support/market_orders"
 require_relative "../support/steam_sign_in"
+require_relative "../../app/domains/game/test/support/friendships"
 
 class FeedSalesTest < ActionDispatch::IntegrationTest
+  include ActiveTitles
+  include MarketAuctions
   include MarketFeed
+  include MarketOrders
   include MarketSettings
   include SteamSignIn
+  include Friendships
 
   setup do
     open_market!(first_opened_at: 1.day.ago)
@@ -32,6 +40,17 @@ class FeedSalesTest < ActionDispatch::IntegrationTest
     assert_select ".feed__filter[aria-current]", "Sales"
   end
 
+  test "a sale made straight to a buy order reads the buyer and the order's price" do
+    uncommon = catalog_card_seasons(:uncommon_card_one)
+    fund!(@buyer, 1_000)
+    serve!(order!(@buyer, uncommon, 400), uncommon, seller: accounts_players(:player))
+
+    get feed_path(locale: :en, filter: "sales")
+
+    assert_select ".feed__entry .feed__headline", text: /Bought for\s*400\b/
+    assert_select ".feed__who .player-name", text: "Sam", count: 2
+  end
+
   test "the French sentence and filter" do
     get feed_path(locale: :fr, filter: "sales")
 
@@ -52,6 +71,19 @@ class FeedSalesTest < ActionDispatch::IntegrationTest
     assert_select ".feed__sentence .player-name", text: "Sam"
   end
 
+  test "the buyer's title opens their star only for a viewer allowed on the profile" do
+    wear_post(@buyer)
+    Game::ChooseTitleDisplay.new.call(player: @buyer, display: "post").value!
+
+    get feed_path(locale: :en)
+    assert_select ".feed__sentence a.profile-title", ACTIVE_TITLE_TEXT
+
+    @buyer.update!(visibility: "private")
+    get feed_path(locale: :en)
+    assert_select ".feed__sentence span.profile-title", ACTIVE_TITLE_TEXT
+    assert_select ".feed__entry a.profile-title", false
+  end
+
   test "a banned buyer's sale is gone" do
     @buyer.update_columns(banned_at: Time.current)
 
@@ -62,8 +94,8 @@ class FeedSalesTest < ActionDispatch::IntegrationTest
 
   test "the friends tab keeps a friend's purchase" do
     sign_in_new_player("76561197960287990")
-    me = Accounts::Player.find_by!(steam_id: "76561197960287990")
-    Game::Friendship.create!(low_player_id: [ me.id, @buyer.id ].min, high_player_id: [ me.id, @buyer.id ].max)
+    me = Accounts::PlayerDirectory.call.find_by!(steam_id: "76561197960287990")
+    make_friends(me, @buyer)
 
     get feed_path(locale: :en, tab: "friends")
 

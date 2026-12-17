@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { LIVE_DELAY } from "../lib/annonce"
 import { writeText } from "../lib/dom_writes"
 import type { Field } from "../lib/listing_form"
 import type { FieldsView, FieldView } from "../lib/listing_form_view"
@@ -13,8 +14,10 @@ export default class ListingFieldsController extends Controller<HTMLElement> {
     "startError",
     "durationError",
     "priceSlot",
-    "orderSlot",
-    "orderRefusal",
+    "ordersSlot",
+    "openingLine",
+    "leftLine",
+    "status",
   ]
 
   declare readonly startTarget: HTMLInputElement
@@ -24,19 +27,25 @@ export default class ListingFieldsController extends Controller<HTMLElement> {
   declare readonly durationErrorTarget: HTMLElement
   declare readonly hasPriceSlotTarget: boolean
   declare readonly priceSlotTarget: HTMLElement
-  declare readonly hasOrderSlotTarget: boolean
-  declare readonly orderSlotTarget: HTMLElement
-  declare readonly hasOrderRefusalTarget: boolean
-  declare readonly orderRefusalTarget: HTMLElement
+  declare readonly hasOrdersSlotTarget: boolean
+  declare readonly ordersSlotTarget: HTMLElement
+  declare readonly openingLineTarget: HTMLElement
+  declare readonly leftLineTarget: HTMLElement
+  declare readonly statusTarget: HTMLElement
 
   private pristine = true
+  private timer?: ReturnType<typeof setTimeout>
 
-  connect(): void {
-    if (this.hasOrderRefusalTarget) this.orderRefusalTarget.focus()
+  disconnect(): void {
+    clearTimeout(this.timer)
   }
 
-  render({ hint, start, duration, locked }: FieldsView): void {
+  render({ hint, startText, opening, left, start, duration, locked }: FieldsView): void {
     writeText(this.hintTarget, hint)
+    if (this.startTarget.value !== startText) this.startTarget.value = startText
+    this.reflectLine(this.openingLineTarget, opening)
+    this.reflectLine(this.leftLineTarget, left)
+    this.announce([opening, left].filter(Boolean).join(" "))
     this.reflectField(this.startTarget, this.startErrorTarget, start, START_HINT)
     this.reflectDuration(duration)
     this.element.toggleAttribute("inert", locked)
@@ -78,9 +87,19 @@ export default class ListingFieldsController extends Controller<HTMLElement> {
     if (this.hasPriceSlotTarget) this.showIn(this.priceSlotTarget, ref, template)
   }
 
-  // The best order waiting for the chosen edition, or the line saying there is none, as the price.
-  showOrder(ref: string, template: HTMLTemplateElement | null): void {
-    if (this.hasOrderSlotTarget) this.showIn(this.orderSlotTarget, ref, template)
+  // Every eligible buy order of the chosen edition, said above the start field.
+  showOrders(ref: string, template: HTMLTemplateElement | null): void {
+    if (this.hasOrdersSlotTarget) this.showIn(this.ordersSlotTarget, ref, template)
+  }
+
+  private announce(text: string): void {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => writeText(this.statusTarget, text), LIVE_DELAY)
+  }
+
+  private reflectLine(line: HTMLElement, text: string): void {
+    line.hidden = text === ""
+    writeText(line, text)
   }
 
   private showIn(slot: HTMLElement, ref: string, template: HTMLTemplateElement | null): void {
